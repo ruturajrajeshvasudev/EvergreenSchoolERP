@@ -65,6 +65,9 @@ public class SecurityConfig {
                         .csrfTokenRepository(csrfRepository)
                         .csrfTokenRequestHandler(
                                 new CsrfTokenRequestAttributeHandler()
+                        ).ignoringRequestMatchers(
+                                "/api/v1/schools",
+                                "/api/v1/schools/**"
                         )
                 )
 
@@ -106,7 +109,7 @@ public class SecurityConfig {
                                 "/api/auth/logout-all"
                         ).authenticated()
 
-                        .anyRequest().denyAll()
+                        .anyRequest().authenticated()
                 )
 
                 .exceptionHandling(exception -> exception

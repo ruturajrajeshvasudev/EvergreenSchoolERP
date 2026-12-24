@@ -3,10 +3,10 @@ package com.example.evergreenschool.dto;
 
 import com.example.evergreenschool.domain.SchoolStatus;
 import jakarta.validation.constraints.*;
+
 import java.time.LocalDate;
 
 public record SchoolCreateRequest(
-        @NotBlank @Size(max = 32) String schoolId,
         @NotBlank @Size(max = 200) String schoolName,
         @NotBlank @Size(max = 255) String addressLine1,
         @Size(max = 255) String addressLine2,

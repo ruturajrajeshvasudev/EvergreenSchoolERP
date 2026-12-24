@@ -1,12 +1,10 @@
-
 package com.example.evergreenschool.entity;
 
 import com.example.evergreenschool.domain.SchoolStatus;
 import jakarta.persistence.*;
 import lombok.Getter;
-import lombok.Setter;
 import lombok.NoArgsConstructor;
-
+import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.SQLDelete;
 import org.hibernate.annotations.SQLRestriction;
@@ -42,7 +40,7 @@ public class School {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "school_id", nullable = false, unique = true, length = 32)
+    @Column(name = "school_id", nullable = true, unique = true, length = 32)
     private String schoolId;
 
     @Column(name = "school_name", nullable = false, length = 200)

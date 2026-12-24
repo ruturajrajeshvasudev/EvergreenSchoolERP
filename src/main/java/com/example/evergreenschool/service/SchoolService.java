@@ -5,13 +5,13 @@ import com.example.evergreenschool.dto.SchoolCreateRequest;
 import com.example.evergreenschool.dto.SchoolResponse;
 import com.example.evergreenschool.dto.SchoolUpdateRequest;
 import com.example.evergreenschool.entity.School;
+import com.example.evergreenschool.exception.DuplicateResourceException;
+import com.example.evergreenschool.exception.ResourceNotFoundException;
 import com.example.evergreenschool.repository.SchoolRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.example.evergreenschool.exception.DuplicateResourceException;
-import com.example.evergreenschool.exception.ResourceNotFoundException;
 
 @Service
 @Transactional(readOnly = true)
@@ -25,15 +25,12 @@ public class SchoolService {
 
     @Transactional
     public SchoolResponse createSchool(SchoolCreateRequest req) {
-        if (schoolRepository.existsBySchoolId(req.schoolId())) {
-            throw new DuplicateResourceException("School ID already exists: " + req.schoolId());
-        }
+
         if (schoolRepository.existsByEmail(req.email())) {
             throw new DuplicateResourceException("Email already in use: " + req.email());
         }
 
         School school = new School();
-        school.setSchoolId(req.schoolId().trim());
         applyUpdateFields(school, req.schoolName(), req.addressLine1(), req.addressLine2(),
                 req.city(), req.state(), req.country(), req.pincode(), req.contactPerson(),
                 req.contactNumber(), req.email(), req.website(), req.board(), req.schoolPackage(),
