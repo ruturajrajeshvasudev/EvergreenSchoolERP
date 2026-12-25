@@ -20,6 +20,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.util.List;
+import java.util.Set;
 
 @Configuration
 @EnableWebSecurity
@@ -65,9 +66,14 @@ public class SecurityConfig {
                         .csrfTokenRepository(csrfRepository)
                         .csrfTokenRequestHandler(
                                 new CsrfTokenRequestAttributeHandler()
-                        ).ignoringRequestMatchers(
-                                "/api/v1/schools",
-                                "/api/v1/schools/**"
+                        )
+                        .requireCsrfProtectionMatcher(request ->
+                                "POST".equalsIgnoreCase(request.getMethod())
+                                        && Set.of(
+                                        "/api/auth/login",
+                                        "/api/auth/logout",
+                                        "/api/auth/refresh"
+                                ).contains(request.getServletPath())
                         )
                 )
 

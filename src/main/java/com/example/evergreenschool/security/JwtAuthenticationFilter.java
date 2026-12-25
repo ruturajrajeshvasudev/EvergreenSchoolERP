@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -20,7 +21,7 @@ import java.util.Optional;
 public class JwtAuthenticationFilter
         extends OncePerRequestFilter {
 
-    private final JwtService jwtService;
+    private final com.example.evergreenschool.security.JwtService jwtService;
 
     private final UserRepository userRepository;
 
@@ -76,11 +77,18 @@ public class JwtAuthenticationFilter
                             user.getSchoolId()
                     );
 
+            var authorities =
+                    user.getSchoolId() == null
+                            && "root".equals(user.getUsername())
+
+                            ? List.of(new SimpleGrantedAuthority("IT_ADMIN"))
+                            : List.<SimpleGrantedAuthority>of();
+
             var authentication =
                     new UsernamePasswordAuthenticationToken(
                             principal,
                             null,
-                            List.of()
+                            authorities
                     );
 
             var context =
