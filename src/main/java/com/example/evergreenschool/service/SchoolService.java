@@ -5,30 +5,33 @@ import com.example.evergreenschool.dto.SchoolCreateRequest;
 import com.example.evergreenschool.dto.SchoolResponse;
 import com.example.evergreenschool.dto.SchoolUpdateRequest;
 import com.example.evergreenschool.entity.School;
+import com.example.evergreenschool.exception.DatabaseErrors;
 import com.example.evergreenschool.exception.DuplicateResourceException;
 import com.example.evergreenschool.exception.ResourceNotFoundException;
 import com.example.evergreenschool.repository.SchoolRepository;
+import com.example.evergreenschool.security.AuthenticatedUser;
+import com.example.evergreenschool.security.SchoolAccessGuard;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Service
-@Transactional(readOnly = true)
 public class SchoolService {
 
     private final SchoolRepository schoolRepository;
+    private final SchoolAccessGuard schoolAccessGuard;
 
-    public SchoolService(SchoolRepository schoolRepository) {
+    public SchoolService(SchoolRepository schoolRepository, SchoolAccessGuard schoolAccessGuard) {
         this.schoolRepository = schoolRepository;
+        this.schoolAccessGuard = schoolAccessGuard;
     }
 
     @Transactional
     public SchoolResponse createSchool(SchoolCreateRequest req) {
-
-        if (schoolRepository.existsByEmail(req.email())) {
-            throw new DuplicateResourceException("Email already in use: " + req.email());
-        }
 
         School school = new School();
         applyUpdateFields(school, req.schoolName(), req.addressLine1(), req.addressLine2(),
@@ -36,14 +39,23 @@ public class SchoolService {
                 req.contactNumber(), req.email(), req.website(), req.board(), req.schoolPackage(),
                 req.activationStartDate(), req.activationEndDate(), req.status());
 
-        School saved = schoolRepository.save(school);
+        School saved = saveSchool(school);
+        log.info("School created. id={}", saved.getId());
         return toResponse(saved);
     }
 
-    public SchoolResponse getSchoolById(Long id) {
-        School school = schoolRepository.findById(id)
+    public SchoolResponse getSchoolById(Long id, AuthenticatedUser user) {
+
+        // Checked first, so a school user gets the same answer for another
+        // school and for a school that does not exist, and IDs cannot be probed
+        // The query below already tells the IT admin that a school is missing.
+        if (!user.itAdmin()) {
+            schoolAccessGuard.requireSchool(user, id);
+        }
+
+        return schoolRepository.findById(id)
+                .map(this::toResponse)
                 .orElseThrow(() -> new ResourceNotFoundException("School not found with id: " + id));
-        return toResponse(school);
     }
 
     public Page<SchoolResponse> getAllSchools(Pageable pageable) {
@@ -55,16 +67,14 @@ public class SchoolService {
         School school = schoolRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("School not found with id: " + id));
 
-        if (schoolRepository.existsByEmailAndIdNot(req.email(), id)) {
-            throw new DuplicateResourceException("Email already in use: " + req.email());
-        }
-
         applyUpdateFields(school, req.schoolName(), req.addressLine1(), req.addressLine2(),
                 req.city(), req.state(), req.country(), req.pincode(), req.contactPerson(),
                 req.contactNumber(), req.email(), req.website(), req.board(), req.schoolPackage(),
                 req.activationStartDate(), req.activationEndDate(), req.status());
 
-        return toResponse(school); // Dirty checking inside @Transactional
+        School saved = saveSchool(school);
+        log.info("School updated. id={}, status={}", id, saved.getStatus());
+        return toResponse(saved);
     }
 
     @Transactional
@@ -72,6 +82,20 @@ public class SchoolService {
         int updated = schoolRepository.softDeleteById(id);
         if (updated == 0) {
             throw new ResourceNotFoundException("School not found with id: " + id);
+        }
+        log.info("School deleted. id={}", id);
+    }
+
+    // The unique email in the database catches duplicates, so no extra
+    // query is needed. It also covers the emails of deleted schools.
+    private School saveSchool(School school) {
+        try {
+            return schoolRepository.saveAndFlush(school);
+        } catch (DataIntegrityViolationException ex) {
+            if (DatabaseErrors.isDuplicateEntry(ex)) {
+                throw new DuplicateResourceException("Email already in use: " + school.getEmail());
+            }
+            throw ex;
         }
     }
 

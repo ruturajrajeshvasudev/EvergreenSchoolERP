@@ -4,7 +4,7 @@ public interface SchoolModuleProjection {
 
     Long getId();
 
-    String getSchoolId();
+    Long getSchoolId();
 
     Long getModuleId();
 

@@ -6,7 +6,16 @@ public record AuthenticatedUser(
 
         String username,
 
-        String schoolId
+        Long schoolId,
+
+        boolean itAdmin
 
 ) {
+
+    public static final String IT_ADMIN_USERNAME = "root";
+
+    public static boolean isItAdmin(String username, Long schoolId) {
+
+        return schoolId == null && IT_ADMIN_USERNAME.equals(username);
+    }
 }

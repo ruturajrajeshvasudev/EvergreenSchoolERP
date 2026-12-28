@@ -6,7 +6,7 @@ public interface SchoolRoleProjection {
 
     Long getId();
 
-    String getSchoolId();
+    Long getSchoolId();
 
     String getRoleName();
 

@@ -7,6 +7,6 @@ import java.util.List;
 public interface SchoolModuleMappingService {
 
     List<SchoolModuleResponse> getSchoolModules(
-            String schoolId
+            Long schoolId
     );
 }

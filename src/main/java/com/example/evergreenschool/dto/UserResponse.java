@@ -1,14 +1,14 @@
 package com.example.evergreenschool.dto;
 
 import com.example.evergreenschool.domain.UserStatus;
-import com.example.evergreenschool.entity.User;
+import com.example.evergreenschool.repository.projection.UserAccountProjection;
 
 import java.time.LocalDateTime;
 
 public record UserResponse(
 
         Long id,
-        String schoolId,
+        Long schoolId,
         String firstName,
         String lastName,
         String username,
@@ -23,7 +23,13 @@ public record UserResponse(
 
 ) {
 
-    public static UserResponse from(User user) {
+    public static UserResponse from(UserAccountProjection user) {
+
+        return from(user, user.getLastLogin());
+    }
+
+    public static UserResponse from(
+            UserAccountProjection user, LocalDateTime lastLogin) {
 
         return new UserResponse(
                 user.getId(),
@@ -34,7 +40,7 @@ public record UserResponse(
                 user.getEmail(),
                 user.getMobile(),
                 user.getStatus(),
-                user.getLastLogin(),
+                lastLogin,
                 user.getCreatedBy(),
                 user.getModifiedBy(),
                 user.getCreatedAt(),

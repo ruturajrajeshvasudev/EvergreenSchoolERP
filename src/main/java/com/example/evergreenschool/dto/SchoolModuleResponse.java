@@ -2,7 +2,7 @@ package com.example.evergreenschool.dto;
 
 public record SchoolModuleResponse(
         Long id,
-        String schoolId,
+        Long schoolId,
         Long moduleId,
         String moduleKey,
         String moduleName,

@@ -6,22 +6,17 @@ import com.example.evergreenschool.security.AuthenticatedUser;
 import com.example.evergreenschool.service.RoleModuleMappingService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Map;
 
-@Slf4j
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/v1/school-roles/{roleId}/modules")
-@PreAuthorize("hasAuthority('ROLE_MANAGEMENT')")
 public class RoleModuleMappingController {
 
     private final RoleModuleMappingService service;
@@ -30,6 +25,7 @@ public class RoleModuleMappingController {
     // GET ROLE MODULES
 
     @GetMapping
+    @PreAuthorize("hasAnyAuthority('IT_ADMIN', 'MODULE:ROLE_MANAGEMENT')")
     public ResponseEntity<List<RoleModuleResponse>>
     getRoleModules(
 
@@ -37,11 +33,9 @@ public class RoleModuleMappingController {
 
             @AuthenticationPrincipal AuthenticatedUser user) {
 
-        validateSchoolUser(user);
-
         return ResponseEntity.ok(
                 service.getRoleModules(
-                        user.schoolId(),
+                        schoolIdFor(user, roleId),
                         roleId
                 )
         );
@@ -51,6 +45,7 @@ public class RoleModuleMappingController {
     // UPDATE ROLE MODULES
 
     @PutMapping
+    @PreAuthorize("hasAnyAuthority('IT_ADMIN', 'MODULE:ROLE_MANAGEMENT')")
     public ResponseEntity<Map<String, String>>
     updateRoleModules(
 
@@ -60,11 +55,8 @@ public class RoleModuleMappingController {
 
             @AuthenticationPrincipal AuthenticatedUser user) {
 
-        validateSchoolUser(user);
-
         service.updateRoleModules(
-                user.schoolId(),
-                user.userId(),
+                user,
                 roleId,
                 request
         );
@@ -78,29 +70,13 @@ public class RoleModuleMappingController {
     }
 
 
-    private void validateSchoolUser(AuthenticatedUser user) {
+    // A school user always works in their own school.
+    // The IT admin has no school, so the role decides it.
 
-        if (user == null) {
+    private Long schoolIdFor(AuthenticatedUser user, Long roleId) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Your session has expired. Please log in again."
-            );
-        }
-
-        if (user.schoolId() == null
-                || user.schoolId().isBlank()) {
-
-            log.warn(
-                    "Role module access without school context. userId={}",
-                    user.userId()
-            );
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "You must be associated with a school "
-                            + "to manage role permissions."
-            );
-        }
+        return user.itAdmin()
+                ? service.getSchoolIdOfRole(roleId)
+                : user.schoolId();
     }
 }

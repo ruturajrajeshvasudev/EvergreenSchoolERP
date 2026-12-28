@@ -9,7 +9,15 @@ public record PasswordUpdateRequest(
         String currentPassword,
 
         @NotBlank
-        @Size(min = 4, max = 72)
+        @Size(min = 12, max = 72,
+                message = "Password must be between 12 and 72 characters.")
         String newPassword
 
-) {}
+) {
+
+    // Never write a password to a log
+    @Override
+    public String toString() {
+        return "PasswordUpdateRequest[]";
+    }
+}

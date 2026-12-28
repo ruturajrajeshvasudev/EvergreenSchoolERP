@@ -1,19 +1,29 @@
 package com.example.evergreenschool.config;
 
 import com.example.evergreenschool.repository.UserRepository;
+import com.example.evergreenschool.security.AnonymousRateLimitFilter;
+import com.example.evergreenschool.security.ApiRateLimiter;
+import com.example.evergreenschool.security.ExceptionCaptureFilter;
 import com.example.evergreenschool.security.JwtAuthenticationFilter;
 import com.example.evergreenschool.security.JwtService;
+import com.example.evergreenschool.service.CommonExceptionCaptureService;
+import jakarta.servlet.DispatcherType;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfException;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -22,8 +32,10 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import java.util.List;
 import java.util.Set;
 
+@Slf4j
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Value("${app.cors.allowed-origin}")
@@ -37,12 +49,16 @@ public class SecurityConfig {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtService jwtService,
-            UserRepository userRepository) throws Exception {
+            UserRepository userRepository,
+            CommonExceptionCaptureService exceptionCapture,
+            ApiRateLimiter rateLimiter) throws Exception {
 
         JwtAuthenticationFilter jwtFilter =
                 new JwtAuthenticationFilter(
                         jwtService,
-                        userRepository
+                        userRepository,
+                        exceptionCapture,
+                        rateLimiter
                 );
 
         CookieCsrfTokenRepository csrfRepository =
@@ -93,6 +109,11 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
 
+                        // The original request was already checked. Without
+                        // this, every error would turn into a 401.
+                        .dispatcherTypeMatchers(DispatcherType.ERROR)
+                        .permitAll()
+
                         .requestMatchers(
                                 HttpMethod.OPTIONS, "/**"
                         ).permitAll()
@@ -122,6 +143,9 @@ public class SecurityConfig {
 
                         .authenticationEntryPoint(
                                 (request, response, ex) -> {
+                                    log.debug("Not logged in. method={}, path={}",
+                                            request.getMethod(),
+                                            request.getRequestURI());
                                     response.setStatus(401);
                                     response.setContentType(
                                             "application/json"
@@ -136,12 +160,20 @@ public class SecurityConfig {
 
                         .accessDeniedHandler(
                                 (request, response, ex) -> {
+                                    log.warn("Access denied. method={}, path={}, reason={}",
+                                            request.getMethod(),
+                                            request.getRequestURI(),
+                                            ex.getClass().getSimpleName());
                                     response.setStatus(403);
                                     response.setContentType(
                                             "application/json"
                                     );
                                     response.getWriter().write(
-                                            """
+                                            ex instanceof CsrfException
+                                                    ? """
+                                                    {"message":"Missing or invalid CSRF token"}
+                                                    """
+                                                    : """
                                                     {"message":"Access denied"}
                                                     """
                                     );
@@ -149,9 +181,21 @@ public class SecurityConfig {
                         )
                 )
 
+                // After SecurityContextHolderFilter, so that the user is still known
+                .addFilterAfter(
+                        new ExceptionCaptureFilter(exceptionCapture),
+                        SecurityContextHolderFilter.class
+                )
+
                 .addFilterBefore(
                         jwtFilter,
                         UsernamePasswordAuthenticationFilter.class
+                )
+
+                // After the login check, to know which calls have no login
+                .addFilterAfter(
+                        new AnonymousRateLimitFilter(rateLimiter),
+                        JwtAuthenticationFilter.class
                 );
 
         return http.build();
@@ -186,6 +230,11 @@ public class SecurityConfig {
                         "X-XSRF-TOKEN",
                         "X-Bootstrap-Secret"
                 )
+        );
+
+        // So that the UI can show how long to wait
+        config.setExposedHeaders(
+                List.of(HttpHeaders.RETRY_AFTER)
         );
 
         config.setAllowCredentials(true);

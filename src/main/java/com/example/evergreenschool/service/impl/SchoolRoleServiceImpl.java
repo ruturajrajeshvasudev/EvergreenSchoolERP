@@ -1,22 +1,24 @@
 package com.example.evergreenschool.service.impl;
 
+import com.example.evergreenschool.domain.FixedRole;
 import com.example.evergreenschool.dto.CreateSchoolRoleRequest;
 import com.example.evergreenschool.dto.SchoolRoleResponse;
 import com.example.evergreenschool.dto.UpdateSchoolRoleRequest;
+import com.example.evergreenschool.exception.DatabaseErrors;
 import com.example.evergreenschool.repository.SchoolRoleRepository;
 import com.example.evergreenschool.repository.projection.SchoolRoleProjection;
+import com.example.evergreenschool.security.AuthenticatedUser;
 import com.example.evergreenschool.service.SchoolRoleService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.sql.SQLException;
 import java.util.List;
+import java.util.Optional;
 
 @Slf4j
 @Service
@@ -28,138 +30,67 @@ public class SchoolRoleServiceImpl implements SchoolRoleService {
 
     // CREATE ROLE
 
+    // The first role of a school is always Super Admin, made by the IT admin
+
     @Override
     @Transactional
     public void createRole(
-            String schoolId,
-            Long userId,
+            Long schoolId,
+            AuthenticatedUser actor,
             CreateSchoolRoleRequest request) {
 
-        String roleName = request.roleName().strip();
+        String roleName = clean(request.roleName());
+        boolean superAdmin = FixedRole.isSuperAdmin(roleName);
 
-        log.info(
-                "Creating school role. schoolId={}, createdBy={}",
-                schoolId, userId
-        );
+        if (superAdmin) {
+            if (!actor.itAdmin()) {
+                throw error(HttpStatus.FORBIDDEN,
+                        "Only the IT admin can create the Super Admin role.");
+            }
+
+            roleName = FixedRole.SUPER_ADMIN;
+        }
 
         try {
+            int createdRows = repository.createRole(
+                    schoolId, roleName, superAdmin, actor.userId());
 
-            repository.createRole(
-                    schoolId,
-                    roleName,
-                    userId
-            );
-
-            log.info(
-                    "School role created successfully. schoolId={}, createdBy={}",
-                    schoolId, userId
-            );
-
+            if (createdRows == 0) {
+                throw superAdmin
+                        ? error(HttpStatus.NOT_FOUND, "The school was not found.")
+                        : error(HttpStatus.CONFLICT,
+                        "The first role of a school must be Super Admin. "
+                                + "Please create the Super Admin role first.");
+            }
         } catch (DataIntegrityViolationException exception) {
-
-            throw handleIntegrityViolation(
-                    exception, schoolId
-            );
-
-        } catch (DataAccessException exception) {
-
-            log.error(
-                    "Failed to create school role. schoolId={}",
-                    schoolId, exception
-            );
-
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Unable to create the role. Please try again later."
-            );
+            throw duplicateName(exception);
         }
+
+        log.info("School role created. schoolId={}, by={}", schoolId, actor.userId());
     }
 
 
     // GET ALL ROLES
 
     @Override
-    @Transactional(readOnly = true)
-    public List<SchoolRoleResponse> getAllRoles(
-            String schoolId) {
+    public List<SchoolRoleResponse> getAllRoles(Long schoolId) {
 
-        log.debug(
-                "Fetching school roles. schoolId={}",
-                schoolId
-        );
-
-        try {
-
-            List<SchoolRoleResponse> roles =
-                    repository.findAllBySchoolId(schoolId)
-                            .stream()
-                            .map(this::mapToResponse)
-                            .toList();
-
-            log.debug(
-                    "Fetched {} roles. schoolId={}",
-                    roles.size(), schoolId
-            );
-
-            return roles;
-
-        } catch (DataAccessException exception) {
-
-            log.error(
-                    "Failed to fetch school roles. schoolId={}",
-                    schoolId, exception
-            );
-
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Unable to fetch school roles. Please try again later."
-            );
-        }
+        return repository.findAllBySchoolId(schoolId)
+                .stream()
+                .map(this::mapToResponse)
+                .toList();
     }
 
 
     // GET ROLE BY ID
 
     @Override
-    @Transactional(readOnly = true)
-    public SchoolRoleResponse getRoleById(
-            String schoolId,
-            Long roleId) {
+    public SchoolRoleResponse getRoleById(Long schoolId, Long roleId) {
 
-        log.debug(
-                "Fetching role. schoolId={}, roleId={}",
-                schoolId, roleId
-        );
-
-        try {
-
-            return repository.findRoleById(roleId, schoolId)
-                    .map(this::mapToResponse)
-                    .orElseThrow(() -> {
-
-                        log.warn(
-                                "Role not found. schoolId={}, roleId={}",
-                                schoolId, roleId
-                        );
-
-                        return new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "The requested role was not found."
-                        );
-                    });
-
-        } catch (DataAccessException exception) {
-
-            log.error(
-                    "Failed to fetch role. schoolId={}, roleId={}",
-                    schoolId, roleId, exception
-            );
-
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Unable to fetch role details. Please try again later."
-            );
-        }
+        return repository.findRoleById(roleId, schoolId)
+                .map(this::mapToResponse)
+                .orElseThrow(() -> error(HttpStatus.NOT_FOUND,
+                        "The requested role was not found."));
     }
 
 
@@ -168,72 +99,60 @@ public class SchoolRoleServiceImpl implements SchoolRoleService {
     @Override
     @Transactional
     public void updateRole(
-            String schoolId,
+            Long schoolId,
             Long userId,
             Long roleId,
             UpdateSchoolRoleRequest request) {
 
-        String roleName = request.roleName().strip();
-
-        log.info(
-                "Updating role. schoolId={}, roleId={}, modifiedBy={}",
-                schoolId, roleId, userId
-        );
+        String roleName = clean(request.roleName());
+        boolean superAdminName = FixedRole.isSuperAdmin(roleName);
 
         try {
-
-            int updatedRows = repository.updateRole(
-                    roleId,
-                    schoolId,
-                    roleName,
-                    request.status(),
-                    userId
-            );
+            // No other role can be renamed to Super Admin
+            int updatedRows = superAdminName ? 0 : repository.updateRole(
+                    roleId, schoolId, roleName, request.status(), userId);
 
             if (updatedRows == 0) {
-
-                log.warn(
-                        "Role update failed. Role not found. schoolId={}, roleId={}",
-                        schoolId, roleId
-                );
-
-                throw new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "The role was not found in your school."
-                );
+                requireUnchangedSuperAdmin(schoolId, roleId, superAdminName, request.status());
+                return;
             }
-
-            log.info(
-                    "Role updated successfully. schoolId={}, roleId={}, status={}",
-                    schoolId, roleId, request.status()
-            );
-
         } catch (DataIntegrityViolationException exception) {
+            throw duplicateName(exception);
+        }
 
-            throw handleIntegrityViolation(
-                    exception, schoolId
-            );
+        log.info("School role updated. schoolId={}, roleId={}, status={}, by={}",
+                schoolId, roleId, request.status(), userId);
+    }
 
-        } catch (DataAccessException exception) {
+    // Extra query only to explain why nothing was changed. Saving the Super Admin
+    // role as it is does no harm.
+    private void requireUnchangedSuperAdmin(
+            Long schoolId, Long roleId, boolean superAdminName, String status) {
 
-            log.error(
-                    "Failed to update role. schoolId={}, roleId={}",
-                    schoolId, roleId, exception
-            );
+        Optional<SchoolRoleProjection> role = repository.findRoleById(roleId, schoolId);
 
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Unable to update the role. Please try again later."
-            );
+        if (role.isEmpty()) {
+            throw error(HttpStatus.NOT_FOUND, "The role was not found in your school.");
+        }
+
+        if (!superAdminName
+                || !FixedRole.isSuperAdmin(role.get().getRoleName())
+                || !"ACTIVE".equals(status)) {
+            throw error(HttpStatus.CONFLICT,
+                    "Super Admin is a fixed role. It cannot be renamed or "
+                            + "made inactive, and no other role can take its name.");
         }
     }
 
 
-    // MAP PROJECTION TO RESPONSE
+    // HELPERS
 
-    private SchoolRoleResponse mapToResponse(
-            SchoolRoleProjection role) {
+    // "Super  Admin" and "Super Admin" are the same name
+    private static String clean(String roleName) {
+        return roleName.strip().replaceAll("\\s+", " ");
+    }
 
+    private SchoolRoleResponse mapToResponse(SchoolRoleProjection role) {
         return new SchoolRoleResponse(
                 role.getId(),
                 role.getSchoolId(),
@@ -242,40 +161,16 @@ public class SchoolRoleServiceImpl implements SchoolRoleService {
         );
     }
 
+    // Any other database error is left to GlobalExceptionHandler
+    private static RuntimeException duplicateName(DataIntegrityViolationException exception) {
+        return DatabaseErrors.isDuplicateEntry(exception)
+                ? error(HttpStatus.CONFLICT,
+                "A role with this name already exists in your school. "
+                        + "Please enter a different role name.")
+                : exception;
+    }
 
-    // HANDLE DATABASE CONSTRAINT VIOLATIONS
-
-    private ResponseStatusException handleIntegrityViolation(
-            DataIntegrityViolationException exception,
-            String schoolId) {
-
-        Throwable cause = exception.getMostSpecificCause();
-
-        // MySQL error code 1062 = Duplicate entry
-
-        if (cause instanceof SQLException sqlException
-                && sqlException.getErrorCode() == 1062) {
-
-            log.warn(
-                    "Duplicate school role name. schoolId={}",
-                    schoolId
-            );
-
-            return new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "A role with this name already exists in your school. "
-                            + "Please enter a different role name."
-            );
-        }
-
-        log.error(
-                "Role database constraint violation. schoolId={}",
-                schoolId, exception
-        );
-
-        return new ResponseStatusException(
-                HttpStatus.INTERNAL_SERVER_ERROR,
-                "Unable to save the role. Please try again later."
-        );
+    private static ResponseStatusException error(HttpStatus status, String message) {
+        return new ResponseStatusException(status, message);
     }
 }

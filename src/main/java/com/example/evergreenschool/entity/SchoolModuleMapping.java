@@ -7,16 +7,22 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
-@Table(name = "school_module_mapping")
+@Table(
+        name = "school_module_mapping",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_school_module_mapping_school_module",
+                columnNames = {"school_id", "module_id"}
+        )
+)
 public class SchoolModuleMapping {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "school_id", nullable = false,
-            length = 255)
-    private String schoolId;
+    // schools.id
+    @Column(name = "school_id", nullable = false)
+    private Long schoolId;
 
     @Column(name = "module_id", nullable = false)
     private Long moduleId;

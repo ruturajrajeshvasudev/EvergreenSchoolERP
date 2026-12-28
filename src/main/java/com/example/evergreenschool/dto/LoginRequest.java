@@ -13,4 +13,11 @@ public record LoginRequest(
         @Size(max = 72)
         String password
 
-) {}
+) {
+
+    // Never write a password to a log
+    @Override
+    public String toString() {
+        return "LoginRequest[username=" + username + "]";
+    }
+}

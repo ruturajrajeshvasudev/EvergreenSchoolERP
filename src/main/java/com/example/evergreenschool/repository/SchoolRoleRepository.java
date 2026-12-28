@@ -26,7 +26,7 @@ public interface SchoolRoleRepository
             ORDER BY role_name
             """, nativeQuery = true)
     List<SchoolRoleProjection> findAllBySchoolId(
-            @Param("schoolId") String schoolId
+            @Param("schoolId") Long schoolId
     );
 
 
@@ -44,11 +44,24 @@ public interface SchoolRoleRepository
             """, nativeQuery = true)
     Optional<SchoolRoleProjection> findRoleById(
             @Param("roleId") Long roleId,
-            @Param("schoolId") String schoolId
+            @Param("schoolId") Long schoolId
     );
 
 
-    // Create a new role
+    // Find which school a role belongs to
+
+    @Query(value = """
+            SELECT school_id
+            FROM school_roles
+            WHERE id = :roleId
+            """, nativeQuery = true)
+    Optional<Long> findSchoolIdByRoleId(
+            @Param("roleId") Long roleId
+    );
+
+
+    // Create a new role. Inserts nothing if the school does not exist, or if it
+    // has no Super Admin role yet and this is another role.
 
     @Modifying
     @Query(value = """
@@ -61,24 +74,36 @@ public interface SchoolRoleRepository
                 modified_by,
                 updated_at
             )
-            VALUES (
-                :schoolId,
+            SELECT
+                s.id,
                 :roleName,
                 'ACTIVE',
                 :createdBy,
                 CURRENT_TIMESTAMP(6),
                 :createdBy,
                 CURRENT_TIMESTAMP(6)
-            )
+            FROM schools s
+            WHERE s.id = :schoolId
+                AND s.deleted_at IS NULL
+                AND (
+                    :superAdmin
+                    OR EXISTS(
+                        SELECT 1
+                        FROM school_roles fixed_role
+                        WHERE fixed_role.school_id = s.id
+                            AND fixed_role.role_name = 'Super Admin'
+                    )
+                )
             """, nativeQuery = true)
     int createRole(
-            @Param("schoolId") String schoolId,
+            @Param("schoolId") Long schoolId,
             @Param("roleName") String roleName,
+            @Param("superAdmin") boolean superAdmin,
             @Param("createdBy") Long createdBy
     );
 
 
-    // Update only role name, status and audit fields
+    // Update only role name, status and audit fields. Never the Super Admin role.
 
     @Modifying
     @Query(value = """
@@ -90,10 +115,11 @@ public interface SchoolRoleRepository
                 updated_at = CURRENT_TIMESTAMP(6)
             WHERE id = :roleId
                 AND school_id = :schoolId
+                AND role_name <> 'Super Admin'
             """, nativeQuery = true)
     int updateRole(
             @Param("roleId") Long roleId,
-            @Param("schoolId") String schoolId,
+            @Param("schoolId") Long schoolId,
             @Param("roleName") String roleName,
             @Param("status") String status,
             @Param("modifiedBy") Long modifiedBy
@@ -107,6 +133,6 @@ public interface SchoolRoleRepository
             """, nativeQuery = true)
     long countRole(
             @Param("roleId") Long roleId,
-            @Param("schoolId") String schoolId
+            @Param("schoolId") Long schoolId
     );
 }

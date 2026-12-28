@@ -40,6 +40,7 @@ public class School {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // An optional code. Never use it to find or link a school: use id.
     @Column(name = "school_id", nullable = true, unique = true, length = 32)
     private String schoolId;
 

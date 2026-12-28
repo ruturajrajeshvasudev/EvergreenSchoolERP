@@ -4,12 +4,13 @@ import com.example.evergreenschool.dto.RoleModuleResponse;
 import com.example.evergreenschool.dto.UpdateRoleModulesRequest;
 import com.example.evergreenschool.repository.RoleModuleMappingRepository;
 import com.example.evergreenschool.repository.SchoolRoleRepository;
+import com.example.evergreenschool.security.AuthenticatedUser;
 import com.example.evergreenschool.service.RoleModuleMappingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -26,145 +27,70 @@ public class RoleModuleMappingServiceImpl
     private final SchoolRoleRepository schoolRoleRepository;
 
 
+    // SCHOOL OF A ROLE
+
+    @Override
+    public Long getSchoolIdOfRole(Long roleId) {
+
+        return schoolRoleRepository.findSchoolIdByRoleId(roleId)
+                .orElseThrow(() -> notFound("The requested role was not found."));
+    }
+
+
     // GET ROLE MODULES
 
     @Override
-    @Transactional(readOnly = true)
-    public List<RoleModuleResponse> getRoleModules(String schoolId, Long roleId) {
+    public List<RoleModuleResponse> getRoleModules(Long schoolId, Long roleId) {
 
-        log.debug("Fetching role modules. schoolId={}, roleId={}", schoolId, roleId);
+        List<RoleModuleResponse> modules = repository.findRoleModules(roleId, schoolId)
+                .stream()
+                .map(module -> new RoleModuleResponse(
+                        module.getSchoolModuleMappingId(),
+                        module.getModuleId(),
+                        module.getModuleKey(),
+                        module.getModuleName()
+                ))
+                .toList();
 
-        try {
-
-            if (schoolRoleRepository.countRole(roleId, schoolId) == 0) {
-
-                log.warn(
-                        "Role not found. schoolId={}, roleId={}",
-                        schoolId, roleId
-                );
-
-                throw new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "The requested role was not found in your school."
-                );
-            }
-
-            List<RoleModuleResponse> modules =
-                    repository.findRoleModules(roleId, schoolId)
-                            .stream()
-                            .map(module -> new RoleModuleResponse(
-                                    module.getSchoolModuleMappingId(),
-                                    module.getModuleId(),
-                                    module.getModuleKey(),
-                                    module.getModuleName()
-
-                            ))
-                            .toList();
-
-            log.debug(
-                    "Fetched {} modules. schoolId={}, roleId={}",
-                    modules.size(), schoolId, roleId
-            );
-
-            return modules;
-
-        } catch (DataAccessException exception) {
-
-            log.error(
-                    "Failed to fetch role modules. schoolId={}, roleId={}",
-                    schoolId, roleId, exception
-            );
-
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Unable to fetch role permissions. "
-                            + "Please try again later."
-            );
+        // Extra query only when there is nothing to return
+        if (modules.isEmpty()
+                && schoolRoleRepository.countRole(roleId, schoolId) == 0) {
+            throw notFound("The requested role was not found in your school.");
         }
+
+        return modules;
     }
 
 
     // UPDATE ROLE MODULES
 
+    // READ_COMMITTED: with MySQL's default, saving two new roles at the same moment
+    // can lock each other out, and one of them fails
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void updateRoleModules(
-            String schoolId,
-            Long userId,
+            AuthenticatedUser user,
             Long roleId,
             UpdateRoleModulesRequest request) {
 
-        Set<Long> mappingIds =
-                request.schoolModuleMappingIds();
+        Long userId = user.userId();
+        Set<Long> mappingIds = request.schoolModuleMappingIds();
 
-        log.info(
-                "Updating role modules. schoolId={}, roleId={}, "
-                        + "modifiedBy={}, selectedModuleCount={}",
-                schoolId, roleId, userId, mappingIds.size()
-        );
+        // Lock the role. A school user can only use roles of their own
+        // school, and the IT admin can use the roles of any school.
+        Long schoolId = repository.lockRole(roleId)
+                .filter(roleSchoolId -> user.itAdmin()
+                        || roleSchoolId.equals(user.schoolId()))
+                .orElseThrow(() -> notFound(
+                        "The requested role was not found in your school."));
 
-        try {
-
-            // Validate and lock the role
-
-            repository.lockRole(roleId, schoolId)
-                    .orElseThrow(() -> {
-
-                        log.warn(
-                                "Invalid role update request. "
-                                        + "schoolId={}, roleId={}",
-                                schoolId, roleId
-                        );
-
-                        return new ResponseStatusException(
-                                HttpStatus.NOT_FOUND,
-                                "The requested role was not found "
-                                        + "in your school."
-                        );
-                    });
-
-
-            // Empty selection means remove all permissions
-
-            if (mappingIds.isEmpty()) {
-
-                int deactivated =
-                        repository.deactivateAllModules(
-                                roleId,
-                                schoolId,
-                                userId
-                        );
-
-                log.info(
-                        "All role modules deactivated. "
-                                + "schoolId={}, roleId={}, count={}",
-                        schoolId, roleId, deactivated
-                );
-
-                return;
-            }
-
-
+        // Empty selection means remove all permissions
+        if (mappingIds.isEmpty()) {
+            repository.deactivateAllModules(roleId, schoolId, userId);
+        } else {
             // Validate all selected modules in one query
-
-            List<Long> validMappingIds =
-                    repository.findValidMappingIds(
-                            schoolId,
-                            mappingIds
-                    );
-
-            if (validMappingIds.size() != mappingIds.size()) {
-
-                log.warn(
-                        "Invalid module assignment. "
-                                + "schoolId={}, roleId={}, "
-                                + "requestedCount={}, validCount={}",
-                        schoolId,
-                        roleId,
-                        mappingIds.size(),
-                        validMappingIds.size()
-                );
-
+            if (repository.findValidMappingIds(schoolId, mappingIds).size()
+                    != mappingIds.size()) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
                         "One or more selected modules are unavailable "
@@ -173,51 +99,15 @@ public class RoleModuleMappingServiceImpl
                 );
             }
 
-
-            // Deactivate modules which are no longer selected
-
-            int deactivated =
-                    repository.deactivateUnselectedModules(
-                            roleId,
-                            schoolId,
-                            mappingIds,
-                            userId
-                    );
-
-
-            // Insert or reactivate selected modules
-
-            repository.assignModules(
-                    roleId,
-                    schoolId,
-                    mappingIds,
-                    userId
-            );
-
-            log.info(
-                    "Role modules updated successfully. "
-                            + "schoolId={}, roleId={}, modifiedBy={}, "
-                            + "selectedCount={}, deactivatedCount={}",
-                    schoolId,
-                    roleId,
-                    userId,
-                    mappingIds.size(),
-                    deactivated
-            );
-
-        } catch (DataAccessException exception) {
-
-            log.error(
-                    "Failed to update role modules. "
-                            + "schoolId={}, roleId={}",
-                    schoolId, roleId, exception
-            );
-
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Unable to save role permissions. "
-                            + "Please try again later."
-            );
+            repository.deactivateRemovedModules(roleId, schoolId, mappingIds, userId);
+            repository.assignModules(roleId, schoolId, mappingIds, userId);
         }
+
+        log.info("Role modules updated. schoolId={}, roleId={}, modules={}, by={}",
+                schoolId, roleId, mappingIds.size(), userId);
+    }
+
+    private static ResponseStatusException notFound(String message) {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, message);
     }
 }

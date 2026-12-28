@@ -2,6 +2,7 @@ package com.example.evergreenschool.controller;
 
 import com.example.evergreenschool.dto.*;
 import com.example.evergreenschool.security.AuthenticatedUser;
+import com.example.evergreenschool.security.DeviceCookieService;
 import com.example.evergreenschool.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -21,6 +22,8 @@ import java.time.LocalDateTime;
 public class AuthController {
 
     private final AuthService authService;
+
+    private final DeviceCookieService deviceCookieService;
 
     @Value("${app.auth.cookie-name}")
     private String cookieName;
@@ -69,14 +72,24 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(
             @Valid @RequestBody LoginRequest request,
+
+            @CookieValue(
+                    name = DeviceCookieService.COOKIE_NAME,
+                    required = false
+            ) String deviceCookie,
+
             HttpServletRequest httpRequest) {
 
         AuthResult result = authService.login(
                 request,
-                httpRequest.getRemoteAddr()
+                httpRequest.getRemoteAddr(),
+                deviceCookie
         );
 
-        return buildAuthResponse(result);
+        return buildAuthResponse(
+                result,
+                deviceCookieService.create(result.response().user().id())
+        );
     }
 
 
@@ -158,18 +171,23 @@ public class AuthController {
 
 
     private ResponseEntity<LoginResponse> buildAuthResponse(
-            AuthResult result) {
+            AuthResult result,
+            ResponseCookie... otherCookies) {
 
         ResponseCookie cookie = createRefreshCookie(
                 result.refreshToken(),
                 result.refreshTokenExpiresAt()
         );
 
+        HttpHeaders cookies = new HttpHeaders();
+        cookies.add(HttpHeaders.SET_COOKIE, cookie.toString());
+
+        for (ResponseCookie other : otherCookies) {
+            cookies.add(HttpHeaders.SET_COOKIE, other.toString());
+        }
+
         return ResponseEntity.ok()
-                .header(
-                        HttpHeaders.SET_COOKIE,
-                        cookie.toString()
-                )
+                .headers(cookies)
                 .cacheControl(CacheControl.noStore())
                 .body(result.response());
     }

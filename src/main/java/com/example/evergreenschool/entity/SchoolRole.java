@@ -9,15 +9,22 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @Entity
-@Table(name = "school_roles")
+@Table(
+        name = "school_roles",
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_school_roles_school_role_name",
+                columnNames = {"school_id", "role_name"}
+        )
+)
 public class SchoolRole {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "school_id", nullable = false, length = 255)
-    private String schoolId;
+    // schools.id
+    @Column(name = "school_id", nullable = false)
+    private Long schoolId;
 
     @Column(name = "role_name", nullable = false, length = 150)
     private String roleName;

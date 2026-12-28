@@ -2,7 +2,7 @@ package com.example.evergreenschool.service;
 
 import com.example.evergreenschool.dto.RefreshTokenResult;
 import com.example.evergreenschool.repository.RefreshTokenRepository;
-import com.example.evergreenschool.repository.projection.RefreshTokenProjection;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,7 +16,9 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
+import java.util.Optional;
 
+@Slf4j
 @Service
 public class RefreshTokenService {
 
@@ -27,7 +29,10 @@ public class RefreshTokenService {
 
     private final long refreshTokenExpiration;
 
-    public RefreshTokenService(RefreshTokenRepository refreshTokenRepository, @Value("${app.auth.refresh-token-expiration}") long refreshTokenExpiration) {
+    public RefreshTokenService(
+            RefreshTokenRepository refreshTokenRepository,
+            @Value("${app.auth.refresh-token-expiration}") long refreshTokenExpiration) {
+
         this.refreshTokenRepository = refreshTokenRepository;
         this.refreshTokenExpiration = refreshTokenExpiration;
     }
@@ -60,44 +65,31 @@ public class RefreshTokenService {
     }
 
 
+    // Exchanges the token for a new one. Empty if the token is not valid any more.
+
     @Transactional
-    public RefreshTokenResult rotateRefreshToken(
-            String oldRawToken,
-            String ipAddress) {
-
-        validateTokenFormat(oldRawToken);
-
-        String oldTokenHash = hashToken(oldRawToken);
-
-        RefreshTokenProjection existingToken =
-                refreshTokenRepository
-                        .findValidToken(oldTokenHash)
-                        .orElseThrow(this::invalidTokenException);
-
-        Long userId = existingToken.getUserId();
-
-        LocalDateTime expiresAt = existingToken.getExpiresAt();
+    public Optional<String> rotateRefreshToken(String oldRawToken, String ipAddress) {
 
         String newRawToken = generateToken();
 
-        String newTokenHash = hashToken(newRawToken);
-
         int updatedRows = refreshTokenRepository.rotateToken(
-                userId,
-                oldTokenHash,
-                newTokenHash,
+                hashToken(oldRawToken),
+                hashToken(newRawToken),
                 ipAddress
         );
 
-        if (updatedRows != 1) {
-            throw invalidTokenException();
-        }
+        return updatedRows == 1 ? Optional.of(newRawToken) : Optional.empty();
+    }
 
-        return new RefreshTokenResult(
-                userId,
-                newRawToken,
-                expiresAt
-        );
+
+    // Ends the session if the token was already used before. See revokeReusedToken.
+
+    @Transactional
+    public void revokeIfReused(String rawToken) {
+
+        if (refreshTokenRepository.revokeReusedToken(hashToken(rawToken)) > 0) {
+            log.warn("An old refresh token was used again. The session was ended.");
+        }
     }
 
 
@@ -156,7 +148,7 @@ public class RefreshTokenService {
     }
 
 
-    private void validateTokenFormat(String token) {
+    public void validateTokenFormat(String token) {
 
         if (token == null
                 || !token.matches("[A-Za-z0-9_-]{43}")) {
@@ -166,7 +158,7 @@ public class RefreshTokenService {
     }
 
 
-    private ResponseStatusException invalidTokenException() {
+    public ResponseStatusException invalidTokenException() {
 
         return new ResponseStatusException(
                 HttpStatus.UNAUTHORIZED,

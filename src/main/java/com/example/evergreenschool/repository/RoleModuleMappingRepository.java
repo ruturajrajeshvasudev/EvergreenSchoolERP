@@ -15,32 +15,16 @@ public interface RoleModuleMappingRepository
         extends Repository<RoleModuleMapping, Long> {
 
 
-    // Validate role and lock it during permission updates
+    // Lock the role during permission updates and get its school
 
     @Query(value = """
-            SELECT id
+            SELECT school_id
             FROM school_roles
             WHERE id = :roleId
-                AND school_id = :schoolId
             FOR UPDATE
             """, nativeQuery = true)
     Optional<Long> lockRole(
-            @Param("roleId") Long roleId,
-            @Param("schoolId") String schoolId
-    );
-
-
-    // Check whether the role belongs to the school
-
-    @Query(value = """
-            SELECT COUNT(*)
-            FROM school_roles
-            WHERE id = :roleId
-                AND school_id = :schoolId
-            """, nativeQuery = true)
-    long countRole(
-            @Param("roleId") Long roleId,
-            @Param("schoolId") String schoolId
+            @Param("roleId") Long roleId
     );
 
 
@@ -74,11 +58,12 @@ public interface RoleModuleMappingRepository
             """, nativeQuery = true)
     List<RoleModuleProjection> findRoleModules(
             @Param("roleId") Long roleId,
-            @Param("schoolId") String schoolId
+            @Param("schoolId") Long schoolId
     );
 
 
-    // Validate all selected purchased modules
+    // Validate all selected purchased modules. FOR SHARE keeps them from being
+    // switched off meanwhile, without making other schools wait.
 
     @Query(value = """
             SELECT sm.id
@@ -89,10 +74,10 @@ public interface RoleModuleMappingRepository
                 AND sm.id IN (:mappingIds)
                 AND sm.status = 'ACTIVE'
                 AND m.status = 'ACTIVE'
-            FOR UPDATE
+            FOR SHARE
             """, nativeQuery = true)
     List<Long> findValidMappingIds(
-            @Param("schoolId") String schoolId,
+            @Param("schoolId") Long schoolId,
             @Param("mappingIds") Set<Long> mappingIds
     );
 
@@ -111,12 +96,11 @@ public interface RoleModuleMappingRepository
             WHERE rmm.role_id = :roleId
                 AND sr.school_id = :schoolId
                 AND rmm.status = 'ACTIVE'
-                AND rmm.school_module_mapping_id
-                    NOT IN (:mappingIds)
+                AND rmm.school_module_mapping_id NOT IN (:mappingIds)
             """, nativeQuery = true)
-    int deactivateUnselectedModules(
+    int deactivateRemovedModules(
             @Param("roleId") Long roleId,
-            @Param("schoolId") String schoolId,
+            @Param("schoolId") Long schoolId,
             @Param("mappingIds") Set<Long> mappingIds,
             @Param("userId") Long userId
     );
@@ -139,7 +123,7 @@ public interface RoleModuleMappingRepository
             """, nativeQuery = true)
     int deactivateAllModules(
             @Param("roleId") Long roleId,
-            @Param("schoolId") String schoolId,
+            @Param("schoolId") Long schoolId,
             @Param("userId") Long userId
     );
 
@@ -192,7 +176,7 @@ public interface RoleModuleMappingRepository
             """, nativeQuery = true)
     int assignModules(
             @Param("roleId") Long roleId,
-            @Param("schoolId") String schoolId,
+            @Param("schoolId") Long schoolId,
             @Param("mappingIds") Set<Long> mappingIds,
             @Param("userId") Long userId
     );

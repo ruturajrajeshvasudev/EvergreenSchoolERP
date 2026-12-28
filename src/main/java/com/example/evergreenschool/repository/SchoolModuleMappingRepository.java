@@ -28,6 +28,6 @@ public interface SchoolModuleMappingRepository
             ORDER BY sm.module_id
             """, nativeQuery = true)
     List<SchoolModuleProjection> findActiveModulesBySchoolId(
-            @Param("schoolId") String schoolId
+            @Param("schoolId") Long schoolId
     );
 }

@@ -2,19 +2,21 @@ package com.example.evergreenschool.service;
 
 import com.example.evergreenschool.dto.RoleModuleResponse;
 import com.example.evergreenschool.dto.UpdateRoleModulesRequest;
+import com.example.evergreenschool.security.AuthenticatedUser;
 
 import java.util.List;
 
 public interface RoleModuleMappingService {
 
+    Long getSchoolIdOfRole(Long roleId);
+
     List<RoleModuleResponse> getRoleModules(
-            String schoolId,
+            Long schoolId,
             Long roleId
     );
 
     void updateRoleModules(
-            String schoolId,
-            Long userId,
+            AuthenticatedUser user,
             Long roleId,
             UpdateRoleModulesRequest request
     );

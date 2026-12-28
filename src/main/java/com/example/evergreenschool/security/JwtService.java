@@ -1,6 +1,5 @@
 package com.example.evergreenschool.security;
 
-import com.example.evergreenschool.entity.User;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
@@ -14,6 +13,8 @@ import java.util.UUID;
 
 @Service
 public class JwtService {
+
+    private static final String SESSION_VERSION = "sessionVersion";
 
     private final SecretKey signingKey;
 
@@ -34,16 +35,21 @@ public class JwtService {
     }
 
 
-    public String generateAccessToken(User user) {
+    public String generateAccessToken(
+            Long userId,
+            String username,
+            Long schoolId,
+            long sessionVersion) {
 
         long now = System.currentTimeMillis();
 
         return Jwts.builder()
                 .id(UUID.randomUUID().toString())
-                .subject(user.getId().toString())
+                .subject(userId.toString())
                 .issuer("evergreen-school")
-                .claim("username", user.getUsername())
-                .claim("schoolId", user.getSchoolId())
+                .claim("username", username)
+                .claim("schoolId", schoolId)
+                .claim(SESSION_VERSION, sessionVersion)
                 .claim("type", "ACCESS")
                 .issuedAt(new Date(now))
                 .expiration(
@@ -77,11 +83,22 @@ public class JwtService {
     }
 
 
-    public Long extractUserId(String token) {
+    public AccessToken readAccessToken(String token) {
 
-        return Long.parseLong(
-                validateAccessToken(token).getSubject()
+        Claims claims = validateAccessToken(token);
+
+        Long sessionVersion =
+                claims.get(SESSION_VERSION, Long.class);
+
+        // Tokens made before session versions existed belong to version 0
+        return new AccessToken(
+                Long.valueOf(claims.getSubject()),
+                sessionVersion == null ? 0 : sessionVersion
         );
+    }
+
+
+    public record AccessToken(Long userId, long sessionVersion) {
     }
 
 

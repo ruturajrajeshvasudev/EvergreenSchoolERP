@@ -21,4 +21,11 @@ public record AdminRegistrationRequest(
         @Size(min = 12, max = 72)
         String password
 
-) {}
+) {
+
+    // Never write a password to a log
+    @Override
+    public String toString() {
+        return "AdminRegistrationRequest[username=" + username + "]";
+    }
+}

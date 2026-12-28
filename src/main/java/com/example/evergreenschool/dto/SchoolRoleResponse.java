@@ -3,7 +3,7 @@ package com.example.evergreenschool.dto;
 public record SchoolRoleResponse(
 
         Long id,
-        String schoolId,
+        Long schoolId,
         String roleName,
         String status
 ) {
