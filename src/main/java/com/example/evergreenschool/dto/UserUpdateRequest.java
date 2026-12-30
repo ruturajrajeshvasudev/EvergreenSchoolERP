@@ -74,7 +74,7 @@ public record UserUpdateRequest(
         String emergencyContactNumber,
 
         // Null keeps the roles as they are. An empty list removes all of them.
-        @Size(max = 50, message = "A user can have at most 50 roles.")
+        @Size(max = 1, message = "A user can have only one role.")
         Set<@NotNull(message = "Role ID is required.")
         @Positive(message = "Invalid role ID.")
                 Long> roleIds

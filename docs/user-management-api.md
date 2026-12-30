@@ -43,8 +43,8 @@ Access tokens made before the update keep working until they expire.
 ## My profile
 
 `GET /api/v1/users/me`. Call it after login and build the menu from `modules`.
-A module gives full access to its data. A user with several roles gets each
-module once. The IT admin has `itAdmin: true`, no roles, and every
+A module gives full access to its data. A user has at most one role.
+The IT admin has `itAdmin: true`, no roles, and every
 active module. `manager` is true for somebody with a team, who can decide leave requests.
 `supervisor` is the person stored in `users.reporting_manager_id`. It is null for the Super
 Admin and the IT admin, and when nobody is stored or that person was deleted.
@@ -166,7 +166,7 @@ the one who creates the user, otherwise the one with the lowest ID.
   "employmentStatus": "ACTIVE",
   "emergencyContactName": "Meena Kumar",
   "emergencyContactNumber": "9876500000",
-  "roleIds": [2, 3]
+  "roleIds": [2]
 }
 ```
 
@@ -269,9 +269,9 @@ so an optional field that is left out becomes empty. The exceptions:
 - `employmentStatus` left out: stays as it is.
 - `reportingManagerId` left out: the supervisor stays as it is. If there was none, the
   Super Admin is stored.
-- `roleIds` left out: roles stay as they are. `[]` removes all roles. A list
-  replaces the roles.
-- Nobody can change their own roles.
+- `roleIds` left out: the role stays as it is. `[]` takes it away. A person has only
+  one role, so a list with more than one answers 400.
+- Nobody can change their own role.
 
 ```json
 {

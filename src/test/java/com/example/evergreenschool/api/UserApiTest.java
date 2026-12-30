@@ -79,7 +79,7 @@ class UserApiTest extends ApiTest {
     void aFailedCreateLeavesNothingBehind() {
         String username = "half" + next();
         long role = school.role("R" + next(), token);
-        post(token, USERS, school.personBody(username, role, NOWHERE)).expect(400);
+        post(token, USERS, school.personBody(username, NOWHERE)).expect(400);
         assertThat(number("SELECT COUNT(*) FROM users WHERE username = ?", username)).isZero();
         assertThat(number("SELECT COUNT(*) FROM user_role_mapping WHERE role_id = ?", role)).isZero();
     }
@@ -208,6 +208,21 @@ class UserApiTest extends ApiTest {
         get(person.token(), USERS + "/me").expect(401);
         loginReply(person.username(), PASSWORD).expect(401);
         loginReply(person.username(), "Another@12345").expect(200);
+    }
+
+    @Test
+    void aPersonHasOnlyOneRole() {
+        long first = school.role("First " + next(), token, "LIBRARY");
+        long second = school.role("Second " + next(), token, "FEE_MGMT");
+        var two = List.of(first, second);
+        post(token, USERS, with(school.personBody("p" + next()), "roleIds", two)).invalid("roleIds");
+
+        long id = post(token, USERS, school.personBody("p" + next(), first)).expect(201).id();
+        String path = USERS + "/" + id;
+        put(token, path, with(profile(), "roleIds", two)).invalid("roleIds");
+        put(token, path, with(profile(), "roleIds", List.of(second))).expect(200);
+        assertThat(get(token, path).at("/roles").size()).isEqualTo(1);
+        assertThat(get(token, path).at("/roles/0/id").asLong()).isEqualTo(second);
     }
 
     @Test

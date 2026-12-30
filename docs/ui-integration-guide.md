@@ -705,7 +705,7 @@ Body: `UserRegistrationRequest`
 | `employmentStatus` | `EmploymentStatus` | no | one of the values of EmploymentStatus |
 | `emergencyContactName` | `string` | no | at most 150 characters |
 | `emergencyContactNumber` | `string` | no | phone: digits, spaces, `+ - ( )`, 7 to 20 characters |
-| `roleIds` | `number[]` | no | at most 50 items |
+| `roleIds` | `number[]` | no | at most 1 item: a person has only one role |
 
 Checks over several fields. The name is the key in `errors`:
 
@@ -777,7 +777,7 @@ Body: `UserUpdateRequest`
 | `employmentStatus` | `EmploymentStatus` | no | one of the values of EmploymentStatus |
 | `emergencyContactName` | `string` | no | at most 150 characters |
 | `emergencyContactNumber` | `string` | no | phone: digits, spaces, `+ - ( )`, 7 to 20 characters |
-| `roleIds` | `number[]` | no | at most 50 items |
+| `roleIds` | `number[]` | no | at most 1 item: a person has only one role |
 
 Checks over several fields. The name is the key in `errors`:
 
@@ -785,7 +785,7 @@ Checks over several fields. The name is the key in `errors`:
 - `validEmploymentPeriod`: Relieving date must be on or after the joining date.
 
 - Replaces the profile. Username and password cannot be changed here.
-- These stay when they are left out: `roleIds`, `reportingManagerId`, `employmentStatus`. `roleIds: []` removes all roles.
+- These stay when they are left out: `roleIds`, `reportingManagerId`, `employmentStatus`. `roleIds: []` takes the role away.
 - Nobody can change their own roles (403), or report to somebody of their own team (400).
 - The Super Admin can only be changed by the IT admin (403), also when it is their own profile. Their own password they change themselves.
 
