@@ -10,6 +10,7 @@ Every call needs `Authorization: Bearer <accessToken>`.
 | Get the users of a school | `GET /api/v1/users/school/{schoolId}?page=0&size=20` | IT admin, `USER_MANAGEMENT` or `HRMS` module |
 | Update a user and their roles | `PUT /api/v1/users/{id}` | IT admin, `USER_MANAGEMENT` module |
 | Change own password | `PUT /api/v1/users/me/password` | Every logged-in user |
+| Set the password of somebody else | `PUT /api/v1/users/{id}/password` | IT admin, `USER_MANAGEMENT` module |
 | Block | `PATCH /api/v1/users/{id}/block` | IT admin, `USER_MANAGEMENT` module |
 | Unblock | `PATCH /api/v1/users/{id}/unblock` | IT admin, `USER_MANAGEMENT` module |
 | Delete (soft delete) | `DELETE /api/v1/users/{id}` | IT admin, `USER_MANAGEMENT` module |
@@ -25,8 +26,9 @@ code of the school, which links nothing and can be empty.
 
 1. Back up the database and run the migration:
    `mysql -u root -p evergreen_school < db/migrations/001_user_management.sql`
-2. Run `db/migrations/002_school_setup.sql` the same way. It ends with the SQL that
-   records which modules a school has purchased. There is no API for that on purpose.
+2. Run `db/migrations/002_school_setup.sql` the same way. The IT admin then records which
+   modules a school has purchased with `PUT /api/v1/school-modules/{schoolId}`:
+   `{ "moduleIds": [1, 4] }`. The IDs come from `GET /api/v1/modules`.
 3. Run 003 and 004 the same way. Then stop the backend and run
    `db/migrations/005_school_primary_key.sql`, and then 006 for HRMS (docs/hrms-api.md).
    For schools that already exist, run 007 and then its line
@@ -104,12 +106,11 @@ employee. See docs/examination-api.md.
 `Super Admin` is the one fixed role. The head of the school, for example the principal,
 has it. All other roles are made by the school.
 
-- It must be the first role of a school: `POST /api/v1/school-roles/school/14` with
-  `{ "roleName": "Super Admin" }`, IT admin only. Until then other roles answer 409.
+- The backend makes it together with the school. Schools from before got it with
+  `db/migrations/018_module_details_and_default_role.sql`.
 - It cannot be renamed or made inactive, and no other role can take its name (409).
-  Its modules are selected like those of any other role.
-- Only the IT admin can give or remove this role, or block, unblock or delete a user
-  who has it (403).
+- Only the IT admin can select its modules, give or remove this role, or change, block,
+  unblock or delete a user who has it (403).
 - A Super Admin has no supervisor.
 
 ## Create the head of a school (IT admin)
@@ -296,6 +297,26 @@ so an optional field that is left out becomes empty. The exceptions:
 { "message": "Password changed successfully. Please log in again." }
 ```
 
+## Set the password of somebody else
+
+`PUT /api/v1/users/4/password`, for a forgotten password. The person is logged out everywhere.
+Only the IT admin can do this for the Super Admin. For your own account use the call above.
+
+```json
+{ "newPassword": "NewPassword@6789" }
+```
+
+```json
+{ "message": "Password set successfully." }
+```
+
+## Temporary passwords
+
+A password that somebody else set, when creating the user or with the call above, is temporary
+(`users.must_change_password`, from `db/migrations/019_temporary_password.sql`). The user can log in,
+but every call except their profile, changing the password and the logout answers 403
+"Please choose your own password first." Changing the own password ends this.
+
 ## Block, unblock, delete
 
 `PATCH /api/v1/users/4/block` answers `{ "message": "User blocked successfully." }`,
@@ -332,6 +353,7 @@ Every error has a `message`. Validation errors also name the fields:
 | 404 | User not found. |
 | 409 | This school has no active Super Admin user yet. Please create the Super Admin first, or select a supervisor. |
 | 409 | The first role of a school must be Super Admin. Please create the Super Admin role first. |
+| 409 | 2 people have this role. Take it away from them first, then make it inactive. |
 | 409 | Super Admin is a fixed role. It cannot be renamed or made inactive, and no other role can take its name. |
 | 409 | Username already exists. |
 | 409 | This user already exists and is blocked. Please unblock the user. |

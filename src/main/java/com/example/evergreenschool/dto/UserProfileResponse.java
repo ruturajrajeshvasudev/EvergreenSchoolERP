@@ -16,6 +16,8 @@ public record UserProfileResponse(
         Long schoolId,
         String schoolName,
         boolean itAdmin,
+        // Somebody else set the password. Everything except changing it answers 403.
+        boolean mustChangePassword,
         // Has a team, so the UI shows the leave approvals
         boolean manager,
         // The school has purchased HRMS, so the UI shows the employee's own leave and

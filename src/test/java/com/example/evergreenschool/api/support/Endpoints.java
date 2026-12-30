@@ -135,6 +135,10 @@ public final class Endpoints {
                 withoutIds(of("GET", "/api/v1/modules", "/api/v1/modules", null, IT_ADMIN)),
                 withoutIds(of("GET", "/api/v1/school-modules/{schoolId}",
                         "/api/v1/school-modules/" + school, null, "ROLE_MANAGEMENT")),
+                // The IT admin really changes this, so without records there is no school either
+                of("PUT", "/api/v1/school-modules/{schoolId}", "/api/v1/school-modules/"
+                                + (i.classId == ApiTest.NOWHERE ? ApiTest.NOWHERE : school),
+                        body("moduleIds", List.of()), IT_ADMIN),
                 withoutIds(of("POST", roles + "/school/{schoolId}", roles + "/school/" + school,
                         body("roleName", "Changed" + next()), "ROLE_MANAGEMENT")),
                 withoutIds(of("GET", roles + "/school/{schoolId}", roles + "/school/" + school,
@@ -159,6 +163,8 @@ public final class Endpoints {
                 of("PUT", users + "/{id}", users + "/" + i.employee.id(), update, "USER_MANAGEMENT"),
                 withoutIds(of("PUT", users + "/me/password", users + "/me/password",
                         body("currentPassword", "wrong", "newPassword", "Another@12345"), ANYBODY)),
+                of("PUT", users + "/{id}/password", users + "/" + i.employee.id() + "/password",
+                        body("newPassword", "Another@12345"), "USER_MANAGEMENT"),
                 of("PATCH", users + "/{id}/block", users + "/" + i.employee.id() + "/block",
                         null, "USER_MANAGEMENT"),
                 of("PATCH", users + "/{id}/unblock", users + "/" + i.employee.id() + "/unblock",

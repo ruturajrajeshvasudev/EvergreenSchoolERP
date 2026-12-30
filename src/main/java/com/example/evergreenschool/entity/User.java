@@ -70,6 +70,11 @@ public class User {
     @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
+    // Set by somebody else, so the user has to choose an own one first
+    @Column(name = "must_change_password", nullable = false,
+            columnDefinition = "tinyint(1) not null default 0")
+    private boolean mustChangePassword;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false,
             columnDefinition = "varchar(20) not null default 'NOT_SPECIFIED'")

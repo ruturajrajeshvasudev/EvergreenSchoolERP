@@ -22,6 +22,8 @@ public interface UserProfileProjection {
 
     String getSchoolName();
 
+    Integer getMustChangePassword();
+
     Integer getManager();
 
     Integer getHrmsEnabled();

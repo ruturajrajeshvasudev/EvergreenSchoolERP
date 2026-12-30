@@ -162,6 +162,7 @@ class JwtAuthenticationFilterTest {
             public Integer getTimetableEnabled() { return 0; }
             public Integer getExaminationEnabled() { return 0; }
             public Integer getSuperAdmin() { return superAdmin; }
+            public Integer getMustChangePassword() { return 0; }
         };
     }
 }

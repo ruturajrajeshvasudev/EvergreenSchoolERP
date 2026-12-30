@@ -1,7 +1,7 @@
 -- A NEW, EMPTY installation: all tables, the twelve modules and the year procedures (MySQL 8)
 --
 -- Only for a new database, for example on the live server. Never run it on a database
--- that is in use. It is the same as the scripts 001 to 017 together, so none of them has
+-- that is in use. It is the same as the scripts 001 to 019 together, so none of them has
 -- to be run after it. The first start of the backend then creates the user "root" with
 -- the password from ROOT_PASSWORD.
 --
@@ -294,6 +294,8 @@ CREATE TABLE `modules` (
   `module_key` varchar(100) NOT NULL,
   `module_name` varchar(150) NOT NULL,
   `status` varchar(20) NOT NULL,
+  `description` varchar(255) DEFAULT NULL,
+  `always_included` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
   UNIQUE KEY `UKt9f0t2djrj3vu2ncooddlkqim` (`module_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -653,6 +655,7 @@ CREATE TABLE `users` (
   `emergency_contact_number` varchar(20) DEFAULT NULL,
   `designation` varchar(100) DEFAULT NULL,
   `staff_type` varchar(20) DEFAULT NULL,
+  `must_change_password` tinyint(1) NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`),
   UNIQUE KEY `UKr43af9ap4edm43mmtq01oddj6` (`username`),
   KEY `idx_users_school_status` (`school_id`,`status`),
@@ -943,16 +946,16 @@ DELIMITER ;
 
 SET FOREIGN_KEY_CHECKS = 1;
 
-INSERT INTO modules (id, module_key, module_name, status) VALUES
-    (1, 'STUDENT_MGMT', 'Student Management', 'ACTIVE'),
-    (2, 'HRMS', 'HRMS', 'ACTIVE'),
-    (3, 'ATTENDANCE', 'Attendance', 'ACTIVE'),
-    (4, 'FEE_MGMT', 'Fee Management', 'ACTIVE'),
-    (5, 'COMMUNICATION', 'Communication', 'ACTIVE'),
-    (6, 'LIBRARY', 'Library', 'ACTIVE'),
-    (7, 'EXPENSE_MGMT', 'Expense Management', 'ACTIVE'),
-    (8, 'USER_MANAGEMENT', 'User Management', 'ACTIVE'),
-    (9, 'ROLE_MANAGEMENT', 'Roles and Responsibilities', 'ACTIVE'),
-    (10, 'ACADEMIC_MGMT', 'Academic Management', 'ACTIVE'),
-    (11, 'TIMETABLE_MGMT', 'Timetable Management', 'ACTIVE'),
-    (12, 'EXAMINATION', 'Examination', 'ACTIVE');
+INSERT INTO modules (id, module_key, module_name, status, description, always_included) VALUES
+    (1, 'STUDENT_MGMT', 'Student Management', 'ACTIVE', 'Admissions, profiles and promotion', 0),
+    (2, 'HRMS', 'HRMS', 'ACTIVE', 'Staff leave, attendance and holidays', 0),
+    (3, 'ATTENDANCE', 'Attendance', 'ACTIVE', 'Daily attendance of students', 0),
+    (4, 'FEE_MGMT', 'Fee Management', 'ACTIVE', 'Fee structures, payments and dues', 0),
+    (5, 'COMMUNICATION', 'Communication', 'ACTIVE', 'Messages and notices', 0),
+    (6, 'LIBRARY', 'Library', 'ACTIVE', 'Books and lending', 0),
+    (7, 'EXPENSE_MGMT', 'Expense Management', 'ACTIVE', 'Expenses of the school', 0),
+    (8, 'USER_MANAGEMENT', 'User Management', 'ACTIVE', 'Accounts of teachers and staff', 1),
+    (9, 'ROLE_MANAGEMENT', 'Roles and Responsibilities', 'ACTIVE', 'What each role can use', 1),
+    (10, 'ACADEMIC_MGMT', 'Academic Management', 'ACTIVE', 'Classes, sections and subjects', 0),
+    (11, 'TIMETABLE_MGMT', 'Timetable Management', 'ACTIVE', 'Periods and class timetables', 0),
+    (12, 'EXAMINATION', 'Examination', 'ACTIVE', 'Exams, marks and report cards', 0);

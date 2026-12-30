@@ -14,6 +14,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -30,7 +31,8 @@ public class SchoolRoleServiceImpl implements SchoolRoleService {
 
     // CREATE ROLE
 
-    // The first role of a school is always Super Admin, made by the IT admin
+    // The first role of a school is always Super Admin. SchoolService makes it together
+    // with the school, so this only adds it to a school that somehow lost it.
 
     @Override
     @Transactional
@@ -96,8 +98,9 @@ public class SchoolRoleServiceImpl implements SchoolRoleService {
 
     // UPDATE ROLE
 
+    // READ_COMMITTED: the number of people has to be the one after the lock
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void updateRole(
             Long schoolId,
             Long userId,
@@ -106,6 +109,10 @@ public class SchoolRoleServiceImpl implements SchoolRoleService {
 
         String roleName = clean(request.roleName());
         boolean superAdminName = FixedRole.isSuperAdmin(roleName);
+
+        if ("INACTIVE".equals(request.status())) {
+            requireUnused(schoolId, roleId);
+        }
 
         try {
             // No other role can be renamed to Super Admin
@@ -122,6 +129,23 @@ public class SchoolRoleServiceImpl implements SchoolRoleService {
 
         log.info("School role updated. schoolId={}, roleId={}, status={}, by={}",
                 schoolId, roleId, request.status(), userId);
+    }
+
+    // Otherwise people would lose their access without anybody noticing. A role that
+    // is inactive already can still be renamed.
+    private void requireUnused(Long schoolId, Long roleId) {
+
+        repository.lockRole(roleId, schoolId)
+                .flatMap(id -> repository.findRoleById(id, schoolId))
+                .filter(role -> !FixedRole.isSuperAdmin(role.getRoleName()))
+                .filter(role -> "ACTIVE".equals(role.getStatus()) && role.getUserCount() > 0)
+                .ifPresent(role -> {
+                    throw error(HttpStatus.CONFLICT,
+                            (role.getUserCount() == 1
+                                    ? "1 person has this role. "
+                                    : role.getUserCount() + " people have this role. ")
+                                    + "Take it away from them first, then make it inactive.");
+                });
     }
 
     // Extra query only to explain why nothing was changed. Saving the Super Admin
@@ -157,7 +181,9 @@ public class SchoolRoleServiceImpl implements SchoolRoleService {
                 role.getId(),
                 role.getSchoolId(),
                 role.getRoleName(),
-                role.getStatus()
+                role.getStatus(),
+                FixedRole.isSuperAdmin(role.getRoleName()),
+                role.getUserCount()
         );
     }
 

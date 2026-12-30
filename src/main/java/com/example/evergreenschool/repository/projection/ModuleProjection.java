@@ -9,4 +9,8 @@ public interface ModuleProjection {
     String getModuleName();
 
     String getStatus();
+
+    String getDescription();
+
+    Boolean getAlwaysIncluded();
 }

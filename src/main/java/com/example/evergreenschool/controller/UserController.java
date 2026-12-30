@@ -122,6 +122,21 @@ public class UserController {
     }
 
 
+    // SET THE PASSWORD OF SOMEBODY ELSE, for example when it was forgotten
+
+    @PutMapping("/{id}/password")
+    @PreAuthorize(CAN_MANAGE_USERS)
+    public ResponseEntity<Map<String, String>> resetPassword(
+            @PathVariable @Min(1) Long id,
+            @Valid @RequestBody PasswordResetRequest request,
+            @AuthenticationPrincipal AuthenticatedUser actor) {
+
+        userService.resetPassword(id, request, actor);
+
+        return message("Password set successfully.");
+    }
+
+
     // BLOCK USER
 
     @PatchMapping("/{id}/block")

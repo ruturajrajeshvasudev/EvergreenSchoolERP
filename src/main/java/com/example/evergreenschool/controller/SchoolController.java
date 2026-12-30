@@ -37,8 +37,10 @@ public class SchoolController {
 
     @PostMapping
     @PreAuthorize("hasAuthority('IT_ADMIN')")
-    public ResponseEntity<SchoolResponse> create(@Valid @RequestBody SchoolCreateRequest request) {
-        SchoolResponse created = schoolService.createSchool(request);
+    public ResponseEntity<SchoolResponse> create(
+            @Valid @RequestBody SchoolCreateRequest request,
+            @AuthenticationPrincipal AuthenticatedUser user) {
+        SchoolResponse created = schoolService.createSchool(request, user);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}")
                 .buildAndExpand(created.id())

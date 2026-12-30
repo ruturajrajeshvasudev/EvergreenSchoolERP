@@ -24,4 +24,7 @@ public interface AuthenticatedUserProjection {
 
     // 1 if this row belongs to the fixed Super Admin role
     Integer getSuperAdmin();
+
+    // 1 while the password was set by somebody else
+    Integer getMustChangePassword();
 }

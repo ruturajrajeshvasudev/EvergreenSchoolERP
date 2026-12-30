@@ -20,6 +20,8 @@ public interface UserService {
 
     void changePassword(PasswordUpdateRequest request, AuthenticatedUser actor);
 
+    void resetPassword(Long id, PasswordResetRequest request, AuthenticatedUser actor);
+
     void blockUser(Long id, AuthenticatedUser actor);
 
     void unblockUser(Long id, AuthenticatedUser actor);

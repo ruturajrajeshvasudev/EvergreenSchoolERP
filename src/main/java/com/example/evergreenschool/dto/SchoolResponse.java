@@ -1,6 +1,7 @@
 package com.example.evergreenschool.dto;
 
 
+import com.example.evergreenschool.domain.SchoolSetupStatus;
 import com.example.evergreenschool.domain.SchoolStatus;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -24,6 +25,7 @@ public record SchoolResponse(
         LocalDate activationStartDate,
         LocalDate activationEndDate,
         SchoolStatus status,
+        SchoolSetupStatus setupStatus,
         Instant createdAt,
         Instant updatedAt
 ) {}

@@ -24,4 +24,11 @@ public class Module {
 
     @Column(nullable = false, length = 20)
     private String status;
+
+    @Column(length = 255)
+    private String description;
+
+    // Every school needs it, for example to create its own users
+    @Column(name = "always_included", nullable = false)
+    private boolean alwaysIncluded;
 }

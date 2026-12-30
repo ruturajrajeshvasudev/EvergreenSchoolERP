@@ -15,7 +15,9 @@ public interface ModuleRepository
                 id,
                 module_key AS moduleKey,
                 module_name AS moduleName,
-                status
+                status,
+                description,
+                always_included AS alwaysIncluded
             FROM modules
             ORDER BY id
             """, nativeQuery = true)

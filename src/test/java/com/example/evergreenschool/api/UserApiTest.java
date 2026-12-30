@@ -135,6 +135,11 @@ class UserApiTest extends ApiTest {
                 with(profile(), "roleIds", List.of(school.superAdminRole))).expect(403);
         put(manager.token(), USERS + "/" + school.head.id(), with(profile(), "roleIds", List.of()))
                 .expect(403);
+        // Not even the phone number, and not by the head either
+        for (String somebody : List.of(manager.token(), token)) {
+            put(somebody, USERS + "/" + school.head.id(), profile())
+                    .error(403, "Only the IT admin can change the Super Admin");
+        }
         for (String action : List.of("block", "unblock")) {
             patch(manager.token(), USERS + "/" + school.head.id() + "/" + action, null)
                     .expect(action.equals("block") ? 403 : 409);
@@ -203,6 +208,82 @@ class UserApiTest extends ApiTest {
         get(person.token(), USERS + "/me").expect(401);
         loginReply(person.username(), PASSWORD).expect(401);
         loginReply(person.username(), "Another@12345").expect(200);
+    }
+
+    @Test
+    void aPasswordFromSomebodyElseHasToBeChangedFirst() {
+        String username = "new" + next();
+        long role = school.role("Fees " + username, token, "FEE_MGMT", "USER_MANAGEMENT");
+        long id = post(token, USERS, school.personBody(username, role)).expect(201).id();
+        String fees = school.fees() + "/types";
+
+        String first = login(username);
+        assertThat(get(first, USERS + "/me").expect(200).at("/mustChangePassword").asBoolean())
+                .isTrue();
+        get(first, fees).error(403, "own password");
+        get(first, USERS + "/" + id).error(403, "own password");
+        put(first, USERS + "/" + id + "/password", body("newPassword", "Another@12345"))
+                .error(403, "own password");
+
+        put(first, USERS + "/me/password",
+                body("currentPassword", PASSWORD, "newPassword", PASSWORD)).expect(400);
+        get(first, fees).expect(403);
+        put(first, USERS + "/me/password",
+                body("currentPassword", PASSWORD, "newPassword", "Own@Password1")).expect(200);
+
+        String own = loginReply(username, "Own@Password1").expect(200)
+                .at("/accessToken").asString();
+        assertThat(get(own, USERS + "/me").at("/mustChangePassword").asBoolean()).isFalse();
+        get(own, fees).expect(200);
+
+        // Changing the profile keeps it, a password from somebody else does not
+        put(token, USERS + "/" + id, body("firstName", "New", "lastName", "Name",
+                "gender", "MALE", "mobile", "0000000001")).expect(200);
+        get(own, fees).expect(200);
+        put(token, USERS + "/" + id + "/password", body("newPassword", PASSWORD)).expect(200);
+        get(login(username), fees).error(403, "own password");
+    }
+
+    @Test
+    void theRolesTellWhoTheHeadIs() {
+        Person person = school.staff("LIBRARY");
+        assertThat(get(token, USERS + "/" + school.head.id()).at("/roles/0/fixedRole").asBoolean())
+                .isTrue();
+        assertThat(get(token, USERS + "/" + person.id()).at("/roles/0/fixedRole").isBoolean())
+                .isTrue();
+        assertThat(get(token, USERS + "/school/" + school.id + "?size=100").expect(200)
+                .at("/content/0/roles/0/fixedRole").asBoolean()).isFalse();
+    }
+
+    @Test
+    void setThePasswordOfSomebodyElse() {
+        Person person = school.staff();
+        String path = USERS + "/" + person.id() + "/password";
+        var newPassword = body("newPassword", "Another@12345");
+
+        put(token, path, body("newPassword", "short")).invalid("newPassword");
+        put(token, path, newPassword).expect(200);
+        // Signed out everywhere, and only the new password works
+        get(person.token(), USERS + "/me").expect(401);
+        loginReply(person.username(), PASSWORD).expect(401);
+        loginReply(person.username(), "Another@12345").expect(200);
+
+        put(token, USERS + "/" + NOWHERE + "/password", newPassword).expect(404);
+        put(token, USERS + "/" + school.head.id() + "/password", newPassword)
+                .error(400, "current password");
+    }
+
+    @Test
+    void onlyTheItAdminSetsThePasswordOfTheHead() {
+        TestSchool other = new TestSchool(this, "USER_MANAGEMENT");
+        String path = USERS + "/" + other.head.id() + "/password";
+        var newPassword = body("newPassword", "Another@12345");
+
+        put(other.staff("USER_MANAGEMENT").token(), path, newPassword)
+                .error(403, "Only the IT admin can change the Super Admin");
+        put(token, path, newPassword).expect(404);
+        put(root(), path, newPassword).expect(200);
+        loginReply(other.head.username(), "Another@12345").expect(200);
     }
 
     @Test

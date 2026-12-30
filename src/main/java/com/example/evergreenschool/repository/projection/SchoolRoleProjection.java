@@ -12,6 +12,8 @@ public interface SchoolRoleProjection {
 
     String getStatus();
 
+    Long getUserCount();
+
     Long getCreatedBy();
 
     LocalDateTime getCreatedAt();

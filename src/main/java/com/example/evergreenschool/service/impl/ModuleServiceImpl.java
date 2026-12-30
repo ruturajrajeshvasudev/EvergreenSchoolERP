@@ -23,7 +23,9 @@ public class ModuleServiceImpl implements ModuleService {
                         module.getId(),
                         module.getModuleKey(),
                         module.getModuleName(),
-                        module.getStatus()
+                        module.getStatus(),
+                        module.getDescription(),
+                        module.getAlwaysIncluded()
                 ))
                 .toList();
     }

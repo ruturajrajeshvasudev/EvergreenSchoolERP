@@ -86,16 +86,105 @@ class SchoolAndRoleApiTest extends ApiTest {
         get(school.head.token(), SCHOOLS + "/" + NOWHERE).expect(403);
     }
 
+    @Test
+    void aSchoolTellsHowFarItsSetupIs() {
+        long id = post(root(), SCHOOLS, TestSchool.schoolBody(next())).expect(201).id();
+        assertThat(setupStatus(id)).isEqualTo("MODULES_MISSING");
+
+        // The modules alone are not enough: the principal could not use them
+        put(root(), "/api/v1/school-modules/" + id,
+                body("moduleIds", moduleIds("ROLE_MANAGEMENT"))).expect(200);
+        String roles = ROLES + "/school/" + id;
+        assertThat(setupStatus(id)).isEqualTo("MODULES_MISSING");
+
+        long role = get(root(), roles).find("roleName", "Super Admin").path("id").asLong();
+        long mapping = get(root(), "/api/v1/school-modules/" + id)
+                .find("moduleKey", "ROLE_MANAGEMENT").path("id").asLong();
+        put(root(), ROLES + "/" + role + "/modules",
+                body("schoolModuleMappingIds", List.of(mapping))).expect(200);
+        assertThat(setupStatus(id)).isEqualTo("PRINCIPAL_MISSING");
+
+        assertThat(setupStatus(school.id)).isEqualTo("COMPLETE");
+    }
+
+    /** From the list, after checking that the single school says the same. */
+    private String setupStatus(long id) {
+        String single = get(root(), SCHOOLS + "/" + id).expect(200).at("/setupStatus").asString();
+        for (var row : get(root(), SCHOOLS + "?size=100").expect(200).at("/content")) {
+            if (row.path("id").asLong() == id) {
+                assertThat(row.path("setupStatus").asString()).isEqualTo(single);
+                return single;
+            }
+        }
+        throw new AssertionError("School " + id + " is not in the list");
+    }
+
     // MODULES
 
     @Test
     void modulesOfTheSystemAndOfASchool() {
-        assertThat(get(root(), "/api/v1/modules").expect(200).json().size()).isEqualTo(12);
+        Reply all = get(root(), "/api/v1/modules").expect(200);
+        assertThat(all.json().size()).isEqualTo(12);
+        assertThat(all.find("moduleKey", "USER_MANAGEMENT").path("alwaysIncluded").asBoolean())
+                .isTrue();
+        assertThat(all.find("moduleKey", "FEE_MGMT").path("alwaysIncluded").asBoolean()).isFalse();
+        assertThat(all.find("moduleKey", "FEE_MGMT").path("description").asString()).isNotBlank();
         TestSchool small = new TestSchool(this, "ROLE_MANAGEMENT", "LIBRARY");
         Reply bought = get(small.head.token(), "/api/v1/school-modules/" + small.id).expect(200);
         assertThat(bought.json().size()).isEqualTo(2);
         bought.find("moduleKey", "LIBRARY");
         get(root(), "/api/v1/school-modules/" + NOWHERE).expect(404);
+    }
+
+    @Test
+    void theItAdminSetsWhatASchoolHasPurchased() {
+        TestSchool small = new TestSchool(this, "ROLE_MANAGEMENT", "FEE_MGMT");
+        String path = "/api/v1/school-modules/" + small.id;
+        String head = small.head.token();
+        List<Long> mappingOfFees = small.mappings("FEE_MGMT");
+        get(head, small.fees() + "/types").expect(200);
+
+        // Works at once, also for people who are logged in
+        put(root(), path, body("moduleIds", moduleIds("ROLE_MANAGEMENT", "LIBRARY"))).expect(200);
+        assertThat(get(head, path).json().findValuesAsString("moduleKey"))
+                .containsExactlyInAnyOrder("ROLE_MANAGEMENT", "LIBRARY");
+        get(head, small.fees() + "/types").expect(403);
+
+        // Purchased again: the roles that had the module have it again
+        put(root(), path, body("moduleIds", moduleIds("ROLE_MANAGEMENT", "FEE_MGMT"))).expect(200);
+        assertThat(small.mappings("FEE_MGMT")).isEqualTo(mappingOfFees);
+        get(head, small.fees() + "/types").expect(200);
+
+        put(root(), path, body("moduleIds", List.of())).expect(200);
+        assertThat(get(root(), path).expect(200).json().size()).isZero();
+    }
+
+    @Test
+    void theModulesOfASchoolAreChecked() {
+        TestSchool small = new TestSchool(this, "ROLE_MANAGEMENT");
+        String path = "/api/v1/school-modules/" + small.id;
+
+        // A school cannot give itself a module
+        put(small.head.token(), path, body("moduleIds", moduleIds("FEE_MGMT"))).expect(403);
+
+        // One wrong ID: nothing changes
+        List<Long> wrong = new ArrayList<>(moduleIds("FEE_MGMT"));
+        wrong.add(NOWHERE);
+        put(root(), path, body("moduleIds", wrong)).error(400, "do not exist");
+        put(root(), path, body("moduleIds", null)).invalid("moduleIds");
+        put(root(), path, body("moduleIds", List.of(-1))).expect(400);
+        assertThat(get(root(), path).json().findValuesAsString("moduleKey"))
+                .containsExactly("ROLE_MANAGEMENT");
+
+        put(root(), "/api/v1/school-modules/" + NOWHERE, body("moduleIds", List.of())).expect(404);
+        delete(root(), SCHOOLS + "/" + small.id).expect(204);
+        put(root(), path, body("moduleIds", moduleIds("FEE_MGMT"))).expect(404);
+    }
+
+    private List<Long> moduleIds(String... keys) {
+        return Arrays.stream(keys)
+                .map(key -> number("SELECT id FROM modules WHERE module_key = ?", key))
+                .toList();
     }
 
     // ROLES
@@ -122,6 +211,20 @@ class SchoolAndRoleApiTest extends ApiTest {
     }
 
     @Test
+    void aNewSchoolHasTheRoleOfItsHead() {
+        long id = post(root(), SCHOOLS, TestSchool.schoolBody(next())).expect(201).id();
+        String roles = ROLES + "/school/" + id;
+        Reply first = get(root(), roles).expect(200);
+        assertThat(first.json().size()).isEqualTo(1);
+        assertThat(first.at("/0/roleName").asString()).isEqualTo("Super Admin");
+        assertThat(first.at("/0/fixedRole").asBoolean()).isTrue();
+
+        post(root(), roles, body("roleName", "Teacher")).expect(201);
+        assertThat(get(root(), roles).find("roleName", "Teacher").path("fixedRole").asBoolean())
+                .isFalse();
+    }
+
+    @Test
     void superAdminIsAFixedRole() {
         String path = ROLES + "/school/" + school.id;
         String token = school.head.token();
@@ -131,13 +234,13 @@ class SchoolAndRoleApiTest extends ApiTest {
         put(root(), fixed, body("roleName", "Boss", "status", "ACTIVE")).error(409, "fixed role");
         put(root(), fixed, body("roleName", "Super Admin", "status", "INACTIVE")).expect(409);
         put(root(), fixed, body("roleName", "Super Admin", "status", "ACTIVE")).expect(200);
+        put(token, ROLES + "/" + school.superAdminRole + "/modules",
+                body("schoolModuleMappingIds", school.mappings("LIBRARY")))
+                .error(403, "Only the IT admin");
         long other = school.role("Other " + next(), root());
         put(root(), path + "/" + other, body("roleName", "Super Admin", "status", "ACTIVE"))
                 .expect(409);
 
-        long empty = post(root(), SCHOOLS, TestSchool.schoolBody(next())).expect(201).id();
-        post(root(), ROLES + "/school/" + empty, body("roleName", "Teacher"))
-                .error(409, "must be Super Admin");
         post(root(), ROLES + "/school/" + NOWHERE, body("roleName", "Teacher")).expect(404);
     }
 
@@ -177,10 +280,28 @@ class SchoolAndRoleApiTest extends ApiTest {
         put(root(), ROLES + "/" + role + "/modules",
                 body("schoolModuleMappingIds", school.mappings("FEE_MGMT"))).expect(200);
         get(person.token(), school.fees() + "/types").expect(200);
-        String name = get(root(), ROLES + "/school/" + school.id + "/" + role)
-                .at("/roleName").asString();
-        put(root(), ROLES + "/school/" + school.id + "/" + role,
-                body("roleName", name, "status", "INACTIVE")).expect(200);
+        // Only possible for older data: a role that people have cannot be made inactive
+        db.update("UPDATE school_roles SET status = 'INACTIVE' WHERE id = ?", role);
         get(person.token(), school.fees() + "/types").expect(403);
+    }
+
+    @Test
+    void aRoleThatPeopleHaveCannotBeMadeInactive() {
+        Person person = school.staff("LIBRARY");
+        long role = number("SELECT role_id FROM user_role_mapping WHERE user_id = ?", person.id());
+        String token = school.head.token();
+        String path = ROLES + "/school/" + school.id + "/" + role;
+        var inactive = body("roleName", "Unused " + next(), "status", "INACTIVE");
+
+        patch(token, "/api/v1/users/" + person.id() + "/block", null).expect(200);
+        assertThat(get(token, path).at("/userCount").asInt()).isEqualTo(1);
+        put(token, path, inactive).error(409, "1 person has this role");
+        assertThat(get(token, path).at("/status").asString()).isEqualTo("ACTIVE");
+
+        delete(token, "/api/v1/users/" + person.id()).expect(204);
+        assertThat(get(token, ROLES + "/school/" + school.id).json().valueStream()
+                .filter(row -> row.path("id").asLong() == role)
+                .findFirst().orElseThrow().path("userCount").asInt()).isZero();
+        put(token, path, inactive).expect(200);
     }
 }

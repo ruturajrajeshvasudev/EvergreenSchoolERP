@@ -1,6 +1,6 @@
 # Evergreen School ERP: API guide for the UI
 
-For the people who build the UI, and for the AI assistant that helps them. It has all 118 APIs of the
+For the people who build the UI, and for the AI assistant that helps them. It has all 120 APIs of the
 backend, what each one expects, what it checks, and what the UI must do.
 
 **How this file was made (28 December 2026):** the field rules and types come from the code of the
@@ -71,6 +71,8 @@ therefore not noticed: the value is just not saved.
   section 3 takes care of that, also with several tabs.
 - **One session per person.** After a login on a second device, the first one can work until its access
   token ends, and then has to log in again. A logout on one device logs out all of them at once.
+- **A password that somebody else set is temporary.** `mustChangePassword` in `GET /api/v1/users/me` is then
+  true, and every other call answers 403 until `PUT /api/v1/users/me/password`. Show only that form and the logout.
 - **These also end the session at once:** a changed password, a blocked or deleted user, and a school
   that is not active or outside its activation dates. The next call answers 401.
 - **On the live server** the cookies are `SameSite=Strict` and HTTPS only. UI and backend must have the
@@ -311,8 +313,9 @@ answers 403, hide that field and explain it. Do not show an error page.
 A new school must be set up in this order. Every step needs the one before.
 
 1. IT admin: create the school.
-2. **In the database, there is no API:** the purchased modules, and the academic year.
-3. IT admin: create the role `Super Admin`, select its modules, and create the principal with it.
+2. IT admin: set the purchased modules. **In the database, there is no API:** the academic year.
+3. IT admin: select the modules of the role `Super Admin`, and create the principal with it. The
+   backend made this role together with the school.
 4. Principal: roles, then users.
 5. Classes, then subjects with their teachers.
 6. Students, always with a year and a class.
@@ -326,8 +329,8 @@ A new school must be set up in this order. Every step needs the one before.
 
 Do not build a button for these. There is no API.
 
-- Forgotten password, or a new password that an admin sets for somebody else
-- Buying modules for a school, and adding or switching an academic year
+- Forgotten password by email. Somebody with `USER_MANAGEMENT` or the IT admin sets a new one, see section 11
+- Adding or switching an academic year
 - Deleting a role, class, subject, student, fee type, fee structure or leave type. Make it `INACTIVE` (a
   student: change the status)
 - Changing, refunding or deleting a payment
@@ -535,6 +538,7 @@ or delete somebody who has it (403).
 | One user | `GET /api/v1/users/{id}` | Module `USER_MANAGEMENT` or `HRMS`, or IT admin |
 | Create a user | `POST /api/v1/users` | Module `USER_MANAGEMENT`, or IT admin |
 | Update a user | `PUT /api/v1/users/{id}` | Module `USER_MANAGEMENT`, or IT admin |
+| Set the password of somebody else | `PUT /api/v1/users/{id}/password` | Module `USER_MANAGEMENT`, or IT admin |
 | Block a user | `PATCH /api/v1/users/{id}/block` | Module `USER_MANAGEMENT`, or IT admin |
 | Unblock a user | `PATCH /api/v1/users/{id}/unblock` | Module `USER_MANAGEMENT`, or IT admin |
 | Delete a user | `DELETE /api/v1/users/{id}` | Module `USER_MANAGEMENT`, or IT admin |
@@ -560,7 +564,8 @@ GET /api/v1/users/me
 {
   "id": 3, "username": "ravi.kumar", "firstName": "Ravi", "lastName": "Kumar",
   "email": "ravi@example.com", "mobile": "0000000001", "schoolId": 1,
-  "schoolName": "Green Valley School", "itAdmin": false, "manager": false, "hrmsEnabled": true,
+  "schoolName": "Green Valley School", "itAdmin": false, "mustChangePassword": false, "manager": false,
+  "hrmsEnabled": true,
   "attendanceEnabled": true, "timetableEnabled": true, "examinationEnabled": true,
   "classTeacher": true,
   "classTeacherOf": [
@@ -620,6 +625,7 @@ Content-Type: application/json
 
 - Active and blocked users, the newest first. There is no search in this API.
 - Address, date of birth and emergency contact are only in the details.
+- `fixedRole` of a role is true for `Super Admin`. Only the IT admin can change the person who has it.
 
 ```http
 GET /api/v1/users/school/1?page=0&size=20
@@ -710,7 +716,7 @@ Checks over several fields. The name is the key in `errors`:
 - The IT admin must send `schoolId`. All others leave it out.
 - `reportingManagerId` left out: the Super Admin of the school. For the Super Admin it must be left out.
 - 409: the username is used, also in another school, or the user is blocked, or the school has no Super Admin yet.
-- The password is given to the person by hand. No email is sent.
+- The password is given to the person by hand. No email is sent. It is temporary: see section 2.
 
 ```http
 POST /api/v1/users
@@ -781,6 +787,7 @@ Checks over several fields. The name is the key in `errors`:
 - Replaces the profile. Username and password cannot be changed here.
 - These stay when they are left out: `roleIds`, `reportingManagerId`, `employmentStatus`. `roleIds: []` removes all roles.
 - Nobody can change their own roles (403), or report to somebody of their own team (400).
+- The Super Admin can only be changed by the IT admin (403), also when it is their own profile. Their own password they change themselves.
 
 ```http
 PUT /api/v1/users/4
@@ -806,6 +813,36 @@ Content-Type: application/json
   "createdAt": "2026-12-28T22:46:28.824882", "modifiedBy": 2,
   "updatedAt": "2026-12-28T22:46:29.292959"
 }
+```
+
+### Set the password of somebody else
+
+`PUT /api/v1/users/{id}/password`
+
+**Who:** Module `USER_MANAGEMENT`, or IT admin. **Answer:** `200`, `Message`
+
+Body: `PasswordResetRequest`
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `newPassword` | `string` | yes | 12 to 72 characters; not only spaces |
+
+- For a forgotten password. The person is logged out everywhere, and has to choose an own password after the login. No email is sent: give the password by hand.
+- A blocked user stays blocked.
+- 400 for your own account: use "Change my password". 403 for the Super Admin, unless you are the IT admin.
+- Letters such as `é` count as 2: at most 72 bytes.
+
+```http
+PUT /api/v1/users/3/password
+Content-Type: application/json
+
+{"newPassword": "NewPassword@6789"}
+```
+
+`200`:
+
+```json
+{"message": "Password set successfully."}
 ```
 
 ### Block a user
@@ -870,6 +907,7 @@ Only for the IT admin, except for the own school.
 | Delete a school | `DELETE /api/v1/schools/{id}` | IT admin only |
 | All modules of the system | `GET /api/v1/modules` | IT admin only |
 | Modules that a school has purchased | `GET /api/v1/school-modules/{schoolId}` | Module `ROLE_MANAGEMENT`, or IT admin |
+| Set the modules that a school has purchased | `PUT /api/v1/school-modules/{schoolId}` | IT admin only |
 
 ### All schools
 
@@ -884,7 +922,8 @@ Only for the IT admin, except for the own school.
 | `sortBy` | `string` | `id` |  |
 | `direction` | `"ASC" / "DESC"` | `DESC` |  |
 
-- `sortBy` is the name of a field, such as `schoolName`.
+- `sortBy` is the name of a field, such as `schoolName`. `setupStatus` cannot be sorted.
+- `setupStatus` is what the IT admin still has to do: `MODULES_MISSING`, then `PRINCIPAL_MISSING`, then `COMPLETE`.
 
 ```http
 GET /api/v1/schools?page=0&size=20&sortBy=id&direction=DESC
@@ -901,7 +940,7 @@ GET /api/v1/schools?page=0&size=20&sortBy=id&direction=DESC
       "pincode": "411001", "contactPerson": "Office", "contactNumber": "+91 00000 00001",
       "email": "office@green-valley.example.com", "website": null, "board": "CBSE",
       "schoolPackage": "PREMIUM", "activationStartDate": "2026-01-01",
-      "activationEndDate": "2027-12-31", "status": "ACTIVE",
+      "activationEndDate": "2027-12-31", "status": "ACTIVE", "setupStatus": "COMPLETE",
       "createdAt": "2026-12-28T17:16:25.969928Z", "updatedAt": "2026-12-28T17:16:25.969969Z"
     }
   ],
@@ -928,7 +967,7 @@ GET /api/v1/schools/1
   "pincode": "411001", "contactPerson": "Office", "contactNumber": "+91 00000 00001",
   "email": "office@green-valley.example.com", "website": null, "board": "CBSE",
   "schoolPackage": "PREMIUM", "activationStartDate": "2026-01-01", "activationEndDate": "2027-12-31",
-  "status": "ACTIVE", "createdAt": "2026-12-28T17:16:25.969928Z",
+  "status": "ACTIVE", "setupStatus": "COMPLETE", "createdAt": "2026-12-28T17:16:25.969928Z",
   "updatedAt": "2026-12-28T17:16:25.969969Z"
 }
 ```
@@ -990,7 +1029,7 @@ Content-Type: application/json
   "pincode": "411001", "contactPerson": "Office", "contactNumber": "+91 00000 00001",
   "email": "office@green-valley.example.com", "website": null, "board": "CBSE",
   "schoolPackage": "PREMIUM", "activationStartDate": "2026-01-01", "activationEndDate": "2027-12-31",
-  "status": "ACTIVE", "createdAt": "2026-12-28T17:16:25.969928Z",
+  "status": "ACTIVE", "setupStatus": "MODULES_MISSING", "createdAt": "2026-12-28T17:16:25.969928Z",
   "updatedAt": "2026-12-28T17:16:25.969969Z"
 }
 ```
@@ -1051,7 +1090,7 @@ Content-Type: application/json
   "pincode": "411001", "contactPerson": "Office", "contactNumber": "+91 00000 00001",
   "email": "office@green-valley.example.com", "website": null, "board": "CBSE",
   "schoolPackage": "PREMIUM", "activationStartDate": "2026-01-01", "activationEndDate": "2027-12-31",
-  "status": "ACTIVE", "createdAt": "2026-12-28T17:16:25.969928Z",
+  "status": "ACTIVE", "setupStatus": "COMPLETE", "createdAt": "2026-12-28T17:16:25.969928Z",
   "updatedAt": "2026-12-28T17:16:26.438827Z"
 }
 ```
@@ -1074,6 +1113,10 @@ DELETE /api/v1/schools/2
 
 **Who:** IT admin only. **Answer:** `200`, `ModuleResponse[]`
 
+- Show `moduleName` and `description` as they come. Offer only modules with the status `ACTIVE`.
+- `alwaysIncluded`: every school needs it, so select it and do not let it be removed. The backend does not
+  refuse a list without it.
+
 ```http
 GET /api/v1/modules
 ```
@@ -1081,7 +1124,12 @@ GET /api/v1/modules
 `200`, shortened:
 
 ```json
-[{"id": 1, "moduleKey": "STUDENT_MGMT", "moduleName": "Student Management", "status": "ACTIVE"}]
+[
+  {
+    "id": 1, "moduleKey": "STUDENT_MGMT", "moduleName": "Student Management", "status": "ACTIVE",
+    "description": "Admissions, profiles and promotion", "alwaysIncluded": false
+  }
+]
 ```
 
 ### Modules that a school has purchased
@@ -1107,10 +1155,42 @@ GET /api/v1/school-modules/1
 ]
 ```
 
+### Set the modules that a school has purchased
+
+`PUT /api/v1/school-modules/{schoolId}`
+
+**Who:** IT admin only. **Answer:** `200`, `Message`
+
+Body: `UpdateSchoolModulesRequest`
+
+| Field | Type | Required | Rules |
+|---|---|---|---|
+| `moduleIds` | `number[]` | yes |  |
+
+- Send the **complete** list. A module that is left out is switched off, and `[]` switches off all.
+- The IDs are `id` from `GET /api/v1/modules`, not the module mapping ID.
+- It works at once, also for people who are logged in. Ask before a module is switched off.
+- No data is deleted. When the module is purchased again, the roles that had it have it again.
+- 400 when an ID does not exist, and then nothing is changed. 404 for an unknown or deleted school.
+- A new module is not in any role yet. Select it for the roles, see section 13.
+
+```http
+PUT /api/v1/school-modules/1
+Content-Type: application/json
+
+{"moduleIds": [1, 4]}
+```
+
+`200`:
+
+```json
+{"message": "School modules updated successfully."}
+```
+
 ## 13. Roles
 
-A role is a name with modules. The first role of a school must be `Super Admin`, created by the IT admin (409
-otherwise). It cannot be renamed or made inactive.
+A role is a name with modules. Every school has the role `Super Admin` from the start: the backend makes it
+together with the school. It cannot be renamed or made inactive.
 
 | Action | Call | Who |
 |---|---|---|
@@ -1129,6 +1209,8 @@ otherwise). It cannot be renamed or made inactive.
 
 - Inactive roles are included. They cannot be given to a user.
 
+- `fixedRole` is true for `Super Admin`. Use this to find it, not its name.
+
 ```http
 GET /api/v1/school-roles/school/1
 ```
@@ -1136,7 +1218,7 @@ GET /api/v1/school-roles/school/1
 `200`, shortened:
 
 ```json
-[{"id": 2, "schoolId": 1, "roleName": "Accountant", "status": "ACTIVE"}]
+[{"id": 2, "schoolId": 1, "roleName": "Accountant", "status": "ACTIVE", "fixedRole": false, "userCount": 2}]
 ```
 
 ### One role
@@ -1152,7 +1234,7 @@ GET /api/v1/school-roles/school/1/2
 `200`:
 
 ```json
-{"id": 2, "schoolId": 1, "roleName": "Accountant", "status": "ACTIVE"}
+{"id": 2, "schoolId": 1, "roleName": "Accountant", "status": "ACTIVE", "fixedRole": false, "userCount": 2}
 ```
 
 ### Create a role
@@ -1195,7 +1277,8 @@ Body: `UpdateSchoolRoleRequest`
 | `roleName` | `string` | yes | at most 150 characters; not only spaces |
 | `status` | `string` | yes | one of ACTIVE, INACTIVE; not only spaces |
 
-- An inactive role gives no rights any more, at once.
+- A role that people have cannot be made inactive (409). `userCount` of the role says how many there are,
+  also blocked people. An inactive role gives no rights.
 
 ```http
 PUT /api/v1/school-roles/school/1/2
@@ -1244,6 +1327,7 @@ Body: `UpdateRoleModulesRequest`
 
 - Send the **complete** list. A module that is left out is removed, and `[]` removes all.
 - The IDs are `id` from `GET /api/v1/school-modules/{schoolId}`.
+- The modules of `Super Admin` can only be changed by the IT admin (403).
 - It works at once. The people see the new menu after `GET /api/v1/users/me`.
 
 ```http
@@ -4480,6 +4564,7 @@ type PeriodType = "PERIOD" | "BREAK";
 type PromotionDecision = "PROMOTE" | "REPEAT" | "LEFT" | "PASSED_OUT";
 type PromotionStatus = "REQUESTED" | "RETURNED" | "APPROVED";
 type SchoolStatus = "ACTIVE" | "INACTIVE" | "SUSPENDED" | "EXPIRED";
+type SchoolSetupStatus = "MODULES_MISSING" | "PRINCIPAL_MISSING" | "COMPLETE";
 type StaffType = "TEACHING" | "NON_TEACHING";
 type StudentAttendanceStatus = "PRESENT" | "ABSENT";
 type StudentFeeStatus = "ACTIVE" | "CANCELLED";
@@ -4607,6 +4692,9 @@ interface LeaveDecisionRequest {
 interface LoginRequest {
   username: string;
   password: string;
+}
+interface PasswordResetRequest {
+  newPassword: string;
 }
 interface PasswordUpdateRequest {
   currentPassword: string;
@@ -4799,6 +4887,9 @@ interface UpdateLeaveTypeRequest {
 }
 interface UpdateRoleModulesRequest {
   schoolModuleMappingIds: number[];
+}
+interface UpdateSchoolModulesRequest {
+  moduleIds: number[];
 }
 interface UpdateSchoolRoleRequest {
   roleName: string;
@@ -5296,6 +5387,8 @@ interface ModuleResponse {
   moduleKey: string;
   moduleName: string;
   status: string;
+  description: string | null;
+  alwaysIncluded: boolean;
 }
 interface MonthlyAttendanceResponse {
   userId: number;
@@ -5416,6 +5509,7 @@ interface SchoolResponse {
   activationStartDate: DateText;
   activationEndDate: DateText;
   status: SchoolStatus;
+  setupStatus: SchoolSetupStatus;
   createdAt: UtcText;
   updatedAt: UtcText;
 }
@@ -5424,6 +5518,8 @@ interface SchoolRoleResponse {
   schoolId: number;
   roleName: string;
   status: string;
+  fixedRole: boolean;
+  userCount: number;
 }
 interface SchoolTimingResponse {
   academicYearId: number;
@@ -5669,6 +5765,7 @@ interface UserProfileResponse {
   schoolId: number | null;
   schoolName: string | null;
   itAdmin: boolean;
+  mustChangePassword: boolean;
   manager: boolean;
   hrmsEnabled: boolean;
   attendanceEnabled: boolean;
@@ -5715,6 +5812,7 @@ interface UserRoleResponse {
   id: number;
   roleName: string;
   status: string;
+  fixedRole: boolean;
 }
 interface UserSummaryResponse {
   id: number;

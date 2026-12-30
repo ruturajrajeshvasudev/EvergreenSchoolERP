@@ -81,7 +81,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     String SCHOOL_USER = """
             SELECT
                 u.id, u.school_id, u.first_name, u.last_name, u.username,
-                u.email, u.mobile, u.password_hash, u.gender, u.date_of_birth,
+                u.email, u.mobile, u.password_hash, u.must_change_password,
+                u.gender, u.date_of_birth,
                 u.address, u.employee_code, u.department, u.designation,
                 u.staff_type, u.employment_type,
                 u.joining_date, u.relieving_date, u.reporting_manager_id,
@@ -209,7 +210,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
                         AND xm.module_key = 'EXAMINATION'
                         AND xm.status = 'ACTIVE'
                 ) AS examinationEnabled,
-                COALESCE(r.role_name = 'Super Admin', 0) AS superAdmin
+                COALESCE(r.role_name = 'Super Admin', 0) AS superAdmin,
+                u.must_change_password + 0 AS mustChangePassword
             FROM users u
             INNER JOIN refresh_tokens rt
                 ON rt.user_id = u.id
@@ -262,6 +264,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
                 u.mobile,
                 u.school_id AS schoolId,
                 s.school_name AS schoolName,
+                u.must_change_password + 0 AS mustChangePassword,
                 EXISTS(
                     SELECT 1
                     FROM users team
@@ -612,6 +615,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @Query(value = """
             UPDATE users
             SET password_hash = :newHash,
+                must_change_password = 0,
                 modified_by = :id,
                 updated_at = CURRENT_TIMESTAMP(6)
             WHERE id = :id
@@ -622,4 +626,21 @@ public interface UserRepository extends JpaRepository<User, Long> {
             @Param("id") Long id,
             @Param("currentHash") String currentHash,
             @Param("newHash") String newHash);
+
+
+    @Modifying
+    @Query(value = """
+            UPDATE users
+            SET password_hash = :newHash,
+                must_change_password = 1,
+                modified_by = :modifiedBy,
+                updated_at = CURRENT_TIMESTAMP(6)
+            WHERE id = :id
+            AND school_id IS NOT NULL
+            AND status <> 'DELETED'
+            """, nativeQuery = true)
+    int resetPassword(
+            @Param("id") Long id,
+            @Param("newHash") String newHash,
+            @Param("modifiedBy") Long modifiedBy);
 }

@@ -20,7 +20,17 @@ public interface SchoolRoleRepository
                 id,
                 school_id AS schoolId,
                 role_name AS roleName,
-                status
+                status,
+                (
+                    SELECT COUNT(*)
+                    FROM users u
+                    INNER JOIN user_role_mapping urm
+                        ON urm.user_id = u.id
+                        AND urm.role_id = school_roles.id
+                        AND urm.status = 'ACTIVE'
+                    WHERE u.school_id = school_roles.school_id
+                        AND u.status <> 'DELETED'
+                ) AS userCount
             FROM school_roles
             WHERE school_id = :schoolId
             ORDER BY role_name
@@ -37,12 +47,37 @@ public interface SchoolRoleRepository
                 id,
                 school_id AS schoolId,
                 role_name AS roleName,
-                status
+                status,
+                (
+                    SELECT COUNT(*)
+                    FROM users u
+                    INNER JOIN user_role_mapping urm
+                        ON urm.user_id = u.id
+                        AND urm.role_id = school_roles.id
+                        AND urm.status = 'ACTIVE'
+                    WHERE u.school_id = school_roles.school_id
+                        AND u.status <> 'DELETED'
+                ) AS userCount
             FROM school_roles
             WHERE id = :roleId
                 AND school_id = :schoolId
             """, nativeQuery = true)
     Optional<SchoolRoleProjection> findRoleById(
+            @Param("roleId") Long roleId,
+            @Param("schoolId") Long schoolId
+    );
+
+
+    // Nobody can be given the role until the transaction ends
+
+    @Query(value = """
+            SELECT id
+            FROM school_roles
+            WHERE id = :roleId
+                AND school_id = :schoolId
+            FOR UPDATE
+            """, nativeQuery = true)
+    Optional<Long> lockRole(
             @Param("roleId") Long roleId,
             @Param("schoolId") Long schoolId
     );

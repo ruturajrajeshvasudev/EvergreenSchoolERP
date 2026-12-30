@@ -1,5 +1,6 @@
 package com.example.evergreenschool.service.impl;
 
+import com.example.evergreenschool.domain.FixedRole;
 import com.example.evergreenschool.dto.RoleModuleResponse;
 import com.example.evergreenschool.dto.UpdateRoleModulesRequest;
 import com.example.evergreenschool.repository.RoleModuleMappingRepository;
@@ -83,6 +84,20 @@ public class RoleModuleMappingServiceImpl
                         || roleSchoolId.equals(user.schoolId()))
                 .orElseThrow(() -> notFound(
                         "The requested role was not found in your school."));
+
+        // What the head of a school can use is decided by the IT admin
+        if (!user.itAdmin()
+                && schoolRoleRepository.findRoleById(roleId, schoolId)
+                .filter(role -> FixedRole.isSuperAdmin(role.getRoleName()))
+                .isPresent()) {
+
+            log.warn("Change of the Super Admin modules refused. schoolId={}, by={}",
+                    schoolId, userId);
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Only the IT admin can change the modules of the Super Admin."
+            );
+        }
 
         // Empty selection means remove all permissions
         if (mappingIds.isEmpty()) {

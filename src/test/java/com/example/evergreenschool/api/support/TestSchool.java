@@ -11,7 +11,7 @@ import static com.example.evergreenschool.api.support.ApiTest.today;
 
 /**
  * One school, made through the real APIs. Only purchased modules and academic years are added
- * with SQL, because on purpose there is no API for them.
+ * with SQL: there is no API for years, and the one for modules replaces the whole list.
  */
 public class TestSchool {
 
@@ -44,7 +44,9 @@ public class TestSchool {
             buy(modules);
         }
         this.yearId = year("CURRENT", yearStart, yearEnd);
-        this.superAdminRole = role("Super Admin", api.root(), modules);
+        this.superAdminRole = api.number("SELECT id FROM school_roles WHERE school_id = ? "
+                + "AND role_name = 'Super Admin'", id);
+        selectModules(superAdminRole, api.root(), modules);
         this.head = person(api.root(), "head" + number, superAdminRole);
     }
 
@@ -80,9 +82,13 @@ public class TestSchool {
         api.post(token, "/api/v1/school-roles/school/" + id, body("roleName", name)).expect(201);
         long roleId = api.number(
                 "SELECT id FROM school_roles WHERE school_id = ? AND role_name = ?", id, name);
+        selectModules(roleId, token, modules);
+        return roleId;
+    }
+
+    private void selectModules(long roleId, String token, String... modules) {
         api.put(token, "/api/v1/school-roles/" + roleId + "/modules",
                 body("schoolModuleMappingIds", mappings(modules))).expect(200);
-        return roleId;
     }
 
     public List<Long> mappings(String... modules) {
@@ -101,6 +107,8 @@ public class TestSchool {
     private Person person(String token, String username, Long... roles) {
         long userId = api.post(token, "/api/v1/users", personBody(username, roles))
                 .expect(201).id();
+        // As if they had already chosen an own password
+        api.db.update("UPDATE users SET must_change_password = 0 WHERE id = ?", userId);
         return new Person(userId, username, api.login(username));
     }
 

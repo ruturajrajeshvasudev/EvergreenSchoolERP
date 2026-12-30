@@ -4,6 +4,8 @@ public record ModuleResponse(
         Long id,
         String moduleKey,
         String moduleName,
-        String status
+        String status,
+        String description,
+        boolean alwaysIncluded
 ) {
 }

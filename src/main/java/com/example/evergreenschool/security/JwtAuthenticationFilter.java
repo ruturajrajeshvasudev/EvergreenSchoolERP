@@ -27,6 +27,15 @@ import java.util.Set;
 public class JwtAuthenticationFilter
         extends OncePerRequestFilter {
 
+    // All that somebody with a temporary password can do. Login, logout and refresh do
+    // not come here.
+    private static final Set<String> ALLOWED_WITH_TEMPORARY_PASSWORD = Set.of(
+            "GET /api/v1/users/me",
+            "PUT /api/v1/users/me/password",
+            "GET /api/auth/me",
+            "POST /api/auth/logout-all"
+    );
+
     private final JwtService jwtService;
 
     private final UserRepository userRepository;
@@ -112,6 +121,20 @@ public class JwtAuthenticationFilter
 
             AuthenticatedUserProjection user =
                     rows.get(0);
+
+            if (user.getMustChangePassword() != 0
+                    && !ALLOWED_WITH_TEMPORARY_PASSWORD.contains(
+                    request.getMethod() + " " + request.getServletPath())) {
+
+                log.info("Refused until the password is changed. userId={}", userId);
+
+                response.setStatus(403);
+                response.setContentType("application/json");
+                response.getWriter().write(
+                        "{\"message\":\"Please choose your own password first.\"}"
+                );
+                return;
+            }
 
             boolean itAdmin = AuthenticatedUser.isItAdmin(
                     user.getUsername(),

@@ -209,6 +209,7 @@ public class UserServiceImpl implements UserService {
         user.setEmploymentStatus(Objects.requireNonNullElse(
                 request.employmentStatus(), EmploymentStatus.ACTIVE));
         user.setPasswordHash(passwordHash);
+        user.setMustChangePassword(true);
         user.setStatus(UserStatus.ACTIVE);
         user.setModifiedBy(actor.userId());
         user.setUpdatedAt(now());
@@ -272,6 +273,7 @@ public class UserServiceImpl implements UserService {
                 user.getSchoolId(),
                 user.getSchoolName(),
                 actor.itAdmin(),
+                user.getMustChangePassword() != 0,
                 user.getManager() != 0,
                 user.getHrmsEnabled() != 0,
                 user.getAttendanceEnabled() != 0,
@@ -367,6 +369,8 @@ public class UserServiceImpl implements UserService {
         User user = userRepository.findSchoolUserForUpdate(id, schoolScope(actor))
                 .orElseThrow(this::userNotFound);
 
+        requireMayChange(user, actor);
+
         List<UserRoleResponse> roles = updateRoles(user, request.roleIds(), actor);
 
         Long supervisorId = selectSupervisor(
@@ -413,13 +417,8 @@ public class UserServiceImpl implements UserService {
         List<AssignableRoleProjection> roles =
                 validateRoles(user.getSchoolId(), user.getId(), roleIds);
 
-        // Only a user without a supervisor can be the Super Admin, so the roles of
-        // everybody else need no extra query
-        if (givesSuperAdmin(roles)
-                || (!actor.itAdmin()
-                && user.getReportingManagerId() == null
-                && roles.stream().noneMatch(role -> FixedRole.isSuperAdmin(role.getRoleName()))
-                && holdsSuperAdmin(findRoles(user.getId())))) {
+        // Taking the role away was already refused in updateUser
+        if (givesSuperAdmin(roles)) {
             requireItAdminForSuperAdmin(actor);
         }
 
@@ -483,6 +482,39 @@ public class UserServiceImpl implements UserService {
         });
 
         log.info("Password changed. userId={}", userId);
+    }
+
+
+    // SET THE PASSWORD OF SOMEBODY ELSE
+
+    @Override
+    public void resetPassword(Long id, PasswordResetRequest request, AuthenticatedUser actor) {
+
+        // Otherwise somebody at an unlocked computer could take over the account
+        if (id.equals(actor.userId())) {
+            throw error(HttpStatus.BAD_REQUEST,
+                    "Please use your current password to change your own password.");
+        }
+
+        validatePasswordLength(request.newPassword());
+
+        requireMayChange(
+                userRepository.findSchoolUser(id, schoolScope(actor))
+                        .orElseThrow(this::userNotFound),
+                actor);
+
+        String newHash = passwordEncoder.encode(request.newPassword());
+
+        transactionTemplate.executeWithoutResult(status -> {
+
+            if (userRepository.resetPassword(id, newHash, actor.userId()) == 0) {
+                throw userNotFound();
+            }
+
+            refreshTokenService.revokeByUserId(id);
+        });
+
+        log.info("Password set by somebody else. userId={}, by={}", id, actor.userId());
     }
 
 
@@ -658,6 +690,21 @@ public class UserServiceImpl implements UserService {
             log.warn("Change of the Super Admin role refused. by={}", actor.userId());
             throw error(HttpStatus.FORBIDDEN,
                     "Only the IT admin can give or remove the Super Admin role.");
+        }
+    }
+
+    // The head of a school can only be changed by the IT admin. Only a user without a
+    // supervisor can be the head, so everybody else needs no extra query.
+
+    private void requireMayChange(User user, AuthenticatedUser actor) {
+
+        if (!actor.itAdmin()
+                && user.getReportingManagerId() == null
+                && holdsSuperAdmin(findRoles(user.getId()))) {
+
+            log.warn("Change of a Super Admin refused. userId={}, by={}",
+                    user.getId(), actor.userId());
+            throw error(HttpStatus.FORBIDDEN, "Only the IT admin can change the Super Admin.");
         }
     }
 
